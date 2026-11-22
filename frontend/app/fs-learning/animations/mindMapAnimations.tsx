@@ -268,21 +268,54 @@ export const renderMindMapAnimation = (animationType: string) => {
 
   return (
     <>
-      {/* Center Node */}
-      <circle cx="500" cy="300" r="45" fill={config.centerColor} fillOpacity="0.8" stroke={config.centerColor} strokeWidth="2" filter="url(#mindmapGlow)"/>
-      <text x="500" y="310" textAnchor="middle" fill="white" fontSize="14" fontWeight="bold">{config.center}</text>
+      {/* Luxury Background */}
+      <circle cx="500" cy="300" r="250" fill={config.centerColor} fillOpacity="0.08"/>
 
-      {/* Branches */}
+      {/* Center Node - Luxury */}
+      <g filter="url(#mindmapGlow)">
+        <circle cx="500" cy="300" r="55" fill="none" stroke={config.centerColor} strokeWidth="1.5" opacity="0.4" strokeDasharray="5,3"/>
+        <circle cx="500" cy="300" r="48" fill="none" stroke={config.centerColor} strokeWidth="1" opacity="0.3"/>
+        <circle cx="500" cy="300" r="45" fill={config.centerColor} fillOpacity="0.9" stroke={config.centerColor} strokeWidth="2.5"/>
+        <circle cx="500" cy="300" r="40" fill="none" stroke="white" strokeWidth="1" opacity="0.4"/>
+      </g>
+
+      <text x="500" y="310" textAnchor="middle" fill="white" fontSize="15" fontWeight="900" letterSpacing="1">{config.center}</text>
+
+      {/* Branches - Luxury */}
       {config.branches.map((branch: any, idx: number) => (
         <g key={idx}>
-          <line x1="500" y1="300" x2={branch.x} y2={branch.y} stroke={branch.color} strokeWidth="2.5" opacity="0.7"/>
-          <circle cx={branch.x} cy={branch.y} r="30" fill={branch.color} fillOpacity="0.4" stroke={branch.color} strokeWidth="2"/>
-          <text x={branch.x} y={branch.y + 8} textAnchor="middle" fill={branch.color} fontSize="12" fontWeight="bold">{branch.text}</text>
+          {/* Connection line */}
+          <g filter="url(#mindmapGlow)">
+            <line x1="500" y1="300" x2={branch.x} y2={branch.y} stroke={branch.color} strokeWidth="3.5" opacity="0.4"/>
+            <line x1="500" y1="300" x2={branch.x} y2={branch.y} stroke={branch.color} strokeWidth="2" opacity="0.8"/>
+            <line x1="500" y1="300" x2={branch.x} y2={branch.y} stroke="white" strokeWidth="0.5" opacity="0.4"/>
+          </g>
+
+          {/* Branch node */}
+          <g filter="url(#mindmapGlow)">
+            <circle cx={branch.x} cy={branch.y} r="40" fill="none" stroke={branch.color} strokeWidth="1" opacity="0.3" strokeDasharray="4,2"/>
+            <circle cx={branch.x} cy={branch.y} r="35" fill={branch.color} fillOpacity="0.6" stroke={branch.color} strokeWidth="2"/>
+            <circle cx={branch.x - 8} cy={branch.y - 8} r="10" fill="white" fillOpacity="0.15"/>
+            <circle cx={branch.x} cy={branch.y} r="30" fill="none" stroke="white" strokeWidth="0.5" opacity="0.3"/>
+          </g>
+
+          <text x={branch.x} y={branch.y + 7} textAnchor="middle" fill="white" fontSize="13" fontWeight="900" letterSpacing="0.5">{branch.text}</text>
         </g>
       ))}
 
-      {/* Title */}
-      <text x="500" y="670" textAnchor="middle" fill={config.centerColor} fontSize="16" fontWeight="bold">{config.center} Architecture</text>
+      {/* Decorative Elements */}
+      <g opacity="0.1">
+        <circle cx="150" cy="200" r="80" fill="none" stroke={config.centerColor} strokeWidth="1" strokeDasharray="10,5"/>
+        <circle cx="850" cy="200" r="80" fill="none" stroke={config.centerColor} strokeWidth="1" strokeDasharray="10,5"/>
+        <circle cx="150" cy="500" r="80" fill="none" stroke={config.centerColor} strokeWidth="1" strokeDasharray="10,5"/>
+        <circle cx="850" cy="500" r="80" fill="none" stroke={config.centerColor} strokeWidth="1" strokeDasharray="10,5"/>
+      </g>
+
+      {/* Title - Luxury */}
+      <g filter="url(#mindmapGlow)">
+        <text x="500" y="670" textAnchor="middle" fill={config.centerColor} fontSize="18" fontWeight="900" letterSpacing="1.5">{config.center} ARCHITECTURE</text>
+      </g>
+      <text x="500" y="690" textAnchor="middle" fill={config.centerColor} fontSize="12" fontWeight="300" opacity="0.6" letterSpacing="2">SOPHISTICATED LEARNING PATH</text>
     </>
   );
 };
