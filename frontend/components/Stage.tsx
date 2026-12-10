@@ -11,10 +11,10 @@ const Board3D = dynamic(() => import('./Board3D'), { ssr: false, loading: () => 
 const SPRING = { type: 'spring', stiffness: 150, damping: 22 } as const;
 
 /* Draws one frame flat. Shapes are keyed by id, so they glide between frames. */
-export function Board({ frame, label, view = [0, 0, 800, 420] }: { frame: Frame; label: string; view?: View }) {
+export function Board({ frame, label, view = [0, 0, 800, 420], onPick }: { frame: Frame; label: string; view?: View; onPick?: (id: string) => void }) {
   const arrow = `arrow${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
-    <svg viewBox={view.join(' ')} style={{ minWidth: view[2] * 0.55 }} className="board" role="img" aria-label={`${label}. ${frame.caption}`}>
+    <svg viewBox={view.join(' ')} style={{ minWidth: view[2] * 0.55 }} className="board" role={onPick ? 'group' : 'img'} aria-label={`${label}. ${frame.caption}`}>
       <defs>
         <marker id={arrow} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0 L10 5 L0 10 z" fill="context-stroke" />
@@ -35,7 +35,14 @@ export function Board({ frame, label, view = [0, 0, 800, 420] }: { frame: Frame;
         ))}
         {frame.nodes.map((n) => (
           <motion.g key={n.id} initial={{ opacity: 0, x: n.x, y: n.y - 14 }} animate={{ opacity: 1, x: n.x, y: n.y }} exit={{ opacity: 0 }} transition={SPRING}>
-            <g className={`node t-${n.tone}`}>
+            <g
+              className={`node t-${n.tone}`}
+              {...(onPick && {
+                role: 'button', tabIndex: 0, 'aria-label': n.label || n.id, style: { cursor: 'pointer' },
+                onClick: () => onPick(n.id),
+                onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(n.id); } },
+              })}
+            >
               <rect x={-n.w / 2} y={-n.h / 2} width={n.w} height={n.h} rx={n.round ? n.w / 2 : 10} />
               <text dy="0.35em" textAnchor="middle">{n.label}</text>
             </g>
@@ -65,7 +72,7 @@ const centre = (el: HTMLDivElement | null) => {
 };
 
 /* The picture area: 3D by default, with a switch to the flat drawing. */
-export function Viewer({ frame, label, view, grow, active = true }: { frame: Frame; label: string; view: View; grow?: number; active?: boolean }) {
+export function Viewer({ frame, label, view, grow, active = true, onPick }: { frame: Frame; label: string; view: View; grow?: number; active?: boolean; onPick?: (id: string) => void }) {
   const mode = useSyncExternalStore(subscribe, readMode, () => '2d');
   const reduced = useReducedMotion();
   const [resetKey, setResetKey] = useState(0);
@@ -78,11 +85,11 @@ export function Viewer({ frame, label, view, grow, active = true }: { frame: Fra
       </div>
       {mode === '3d' ? (
         <>
-          <Board3D frame={frame} view={view} label={label} grow={grow} active={active} still={Boolean(reduced)} resetKey={resetKey} />
+          <Board3D frame={frame} view={view} label={label} grow={grow} active={active} still={Boolean(reduced)} resetKey={resetKey} onPick={onPick} />
           <span className="stage-hint">Drag to turn</span>
         </>
       ) : (
-        <div ref={centre} className="stage-scroll pt-10"><Board frame={frame} label={label} view={view} /></div>
+        <div ref={centre} className="stage-scroll pt-10"><Board frame={frame} label={label} view={view} onPick={onPick} /></div>
       )}
     </div>
   );

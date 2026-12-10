@@ -5,10 +5,12 @@ import { useParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { Header, Loading } from '@/components/Site';
 import { TECHNOLOGIES } from '@/lib/catalog';
+import { useCompletedModules } from '@/lib/progress';
 
 function TechContent() {
   const techId = String(useParams()?.techId ?? '');
   const tech = TECHNOLOGIES.find((t) => t.id === techId);
+  const done = useCompletedModules();
 
   return (
     <>
@@ -22,7 +24,7 @@ function TechContent() {
             <li key={m.id}>
               <Link href={`/fs-learning/${tech.id}/${m.id}`} className="row">
                 <span className="font-display text-2xl">{m.name}</span>
-                <span className="text-sm text-muted">Module {m.id}</span>
+                <span className={`text-sm ${done.has(`${techId}-${m.id}`) ? 'font-bold text-good' : 'text-muted'}`}>{done.has(`${techId}-${m.id}`) ? 'Completed ✓' : `Module ${m.id}`}</span>
               </Link>
             </li>
           ))}

@@ -2,7 +2,7 @@
 
 /* The 3D view of a frame: the same scene data as the flat board, built as solid pieces you can turn. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Line, OrbitControls, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Frame, Tone, VEdge, VNode, View } from '@/lib/viz/types';
@@ -70,7 +70,7 @@ function Glide({ to, children, from }: { to: [number, number, number]; from?: [n
   return <group ref={ref} position={start}>{children}</group>;
 }
 
-function Piece({ node, grow }: { node: VNode; grow: number }) {
+function Piece({ node, grow, onPick }: { node: VNode; grow: number; onPick?: (id: string) => void }) {
   const material = useRef<THREE.MeshStandardMaterial>(null);
   const colour = useMemo(() => new THREE.Color(), []);
   useFrame((_, delta) => { material.current?.color.lerp(colour.set(FILL[node.tone]), ease(delta)); });
@@ -86,6 +86,11 @@ function Piece({ node, grow }: { node: VNode; grow: number }) {
   );
   return (
     <Glide to={[x, y, z]} from={[x, y + 0.6, z]}>
+      <group
+        onClick={onPick && ((e) => { e.stopPropagation(); if (e.delta < 6) onPick(node.id); })}
+        onPointerOver={onPick && ((e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; })}
+        onPointerOut={onPick && (() => { document.body.style.cursor = ''; })}
+      >
       {node.round ? (
         <mesh castShadow>
           <sphereGeometry args={[w / 2, 40, 28]} />
@@ -97,6 +102,7 @@ function Piece({ node, grow }: { node: VNode; grow: number }) {
       {node.label && (node.round
         ? <Badge text={node.label} color={INK[node.tone]} size={node.label === '♛' ? 34 : 19} />
         : <Label text={node.label} color={INK[node.tone]} size={18} position={[0, 0, DEPTH / 2 + 0.02]} />)}
+      </group>
     </Glide>
   );
 }
@@ -183,21 +189,20 @@ function Rig({ view, still, resetKey }: { view: View; still: boolean; resetKey: 
   );
 }
 
-export interface Board3DProps { frame: Frame; view: View; label: string; grow?: number; active: boolean; still: boolean; resetKey: number }
+export interface Board3DProps { frame: Frame; view: View; label: string; grow?: number; active: boolean; still: boolean; resetKey: number; onPick?: (id: string) => void }
 
-export default function Board3D({ frame, view, label, grow = 0, active, still, resetKey }: Board3DProps) {
+export default function Board3D({ frame, view, label, grow = 0, active, still, resetKey, onPick }: Board3DProps) {
   const [vx, vy, vw, vh] = view;
   const floor = Y(vy + vh) - 0.15;
-  const stop = (e: ThreeEvent<PointerEvent>) => e.stopPropagation();
   return (
     <div className="board-3d" role="img" aria-label={`${label}. ${frame.caption}`}>
-      <Canvas dpr={[1, 2]} camera={{ fov: 32, position: [0, 0, 10] }} frameloop={active ? 'always' : 'demand'} onPointerDown={stop as never}>
+      <Canvas dpr={[1, 2]} camera={{ fov: 32, position: [0, 0, 10] }} frameloop={active ? 'always' : 'demand'}>
         <ambientLight intensity={1.15} />
         <directionalLight position={[3, 5, 6]} intensity={1.9} />
         <pointLight position={[-5, -1, 3]} intensity={18} color="#8f7bff" />
         <Rig view={view} still={still} resetKey={resetKey} />
         {frame.edges?.map((e) => <Link3D key={e.id} edge={e} still={still} />)}
-        {frame.nodes.map((n) => <Piece key={n.id} node={n} grow={grow} />)}
+        {frame.nodes.map((n) => <Piece key={n.id} node={n} grow={grow} onPick={onPick} />)}
         {frame.texts?.filter((t) => t.text).map((t) => {
           const size = t.size ?? 15;
           const half = (t.text.length * size * 0.55) / 2;

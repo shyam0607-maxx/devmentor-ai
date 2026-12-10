@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Layers, LayoutDashboard, LogOut, Mic, Network } from 'lucide-react';
+import { Boxes, Layers, LayoutDashboard, LogOut, Mic, Network } from 'lucide-react';
 
 export function Brand({ href = '/' }: { href?: string }) {
   return (
@@ -21,6 +21,7 @@ const NAV = [
   ['/dashboard', 'Dashboard', LayoutDashboard],
   ['/dsa', 'Algorithms', Network],
   ['/fs-learning', 'Full stack', Layers],
+  ['/animations', 'Animations', Boxes],
   ['/interview', 'Interview', Mic],
 ] as const;
 

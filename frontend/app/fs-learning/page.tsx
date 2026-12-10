@@ -1,8 +1,12 @@
+'use client';
+
 import Link from 'next/link';
 import { Header } from '@/components/Site';
 import { TECHNOLOGIES } from '@/lib/catalog';
+import { useCompletedModules } from '@/lib/progress';
 
 export default function FSLearningPage() {
+  const done = useCompletedModules();
   return (
     <>
       <Header />
@@ -18,7 +22,7 @@ export default function FSLearningPage() {
             <ol>
               {tech.modules.map((m) => (
                 <li key={m.id}>
-                  <Link href={`/fs-learning/${tech.id}/${m.id}`} className="row !py-3"><span>{m.name}</span><span className="text-sm text-muted">Module {m.id}</span></Link>
+                  <Link href={`/fs-learning/${tech.id}/${m.id}`} className="row !py-3"><span>{m.name}</span><span className={`text-sm ${done.has(`${tech.id}-${m.id}`) ? 'font-bold text-good' : 'text-muted'}`}>{done.has(`${tech.id}-${m.id}`) ? 'Completed ✓' : `Module ${m.id}`}</span></Link>
                 </li>
               ))}
             </ol>

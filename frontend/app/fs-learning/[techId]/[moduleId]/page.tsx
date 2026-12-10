@@ -1,11 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Plus } from 'lucide-react';
 import { Header, Loading } from '@/components/Site';
+import { Celebration } from '@/lib/celebration';
+import { completeModule, useCompletedModules } from '@/lib/progress';
+import { taughtFaqs } from '@/lib/interview';
 import { Code, Notes } from '@/components/Reading';
 import { Lenses } from '@/components/Stage';
 import { story } from '@/lib/viz/stories';
@@ -34,6 +37,9 @@ function Faq({ q, a }: { q: string; a: string }) {
 
 function Module({ techId, moduleId }: { techId: string; moduleId: string }) {
   const tech = TECHNOLOGIES.find((t) => t.id === techId);
+  const router = useRouter();
+  const [celebrating, setCelebrating] = useState(false);
+  const done = useCompletedModules().has(`${techId}-${moduleId}`);
   const data = MODULE_DATA_COMPLETE[techId]?.[moduleId];
   const frames = useMemo(() => conceptMap(`${techId}-${moduleId}`), [techId, moduleId]);
   const number = Number(moduleId);
@@ -43,6 +49,7 @@ function Module({ techId, moduleId }: { techId: string; moduleId: string }) {
   return (
     <>
       <Header />
+      <Celebration isActive={celebrating} onComplete={() => { setCelebrating(false); router.push(next); }} />
       <main className="shell py-12">
         <p className="text-muted">
           <Link href={`/fs-learning/${techId}`} className="hover:text-accent">{tech?.name ?? 'Full stack'}</Link> / Module {moduleId} of 5
@@ -80,7 +87,7 @@ function Module({ techId, moduleId }: { techId: string; moduleId: string }) {
             {data.faqs?.length > 0 && (
               <section className="mt-16">
                 <h2 className="title mb-4">Interview questions</h2>
-                <div className="border-t border-line">{data.faqs.map((f: { q: string; a: string }) => <Faq key={f.q} {...f} />)}</div>
+                <div className="border-t border-line">{taughtFaqs<{ q: string; a: string }>(techId, moduleId, data.faqs).map((f) => <Faq key={f.q} {...f} />)}</div>
               </section>
             )}
           </>
@@ -88,7 +95,14 @@ function Module({ techId, moduleId }: { techId: string; moduleId: string }) {
 
         <nav className="mt-14 flex flex-wrap justify-between gap-4 border-t border-line pt-8">
           <Link href={`/fs-learning/${techId}`} className="btn">All {tech?.name} modules</Link>
-          <Link href={next} className="btn btn-primary">Next module</Link>
+          <div className="flex flex-wrap gap-3">
+            <Link href={next} className="btn">Next module</Link>
+            {data && (
+              <button type="button" className="btn btn-primary" onClick={() => { completeModule(`${techId}-${moduleId}`); setCelebrating(true); }}>
+                {done ? 'Completed. Celebrate again' : 'Mark as complete'}
+              </button>
+            )}
+          </div>
         </nav>
       </main>
     </>

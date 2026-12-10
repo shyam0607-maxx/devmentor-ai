@@ -118,7 +118,7 @@
     box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 40px 70px -40px rgb(30 22 110 / .75);
   }
   .stage .btn { background: transparent; }
-  .stage .btn-primary { background: linear-gradient(180deg, #f4dda8, #d3ac63); color: #221904; box-shadow: none; }
+  .stage .btn-primary, .stage .btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, #f4dda8, #d3ac63); color: #221904; box-shadow: none; }
   .stage .field::placeholder { color: #7f7bb0; }
   .stage-view { position: relative; }
   .stage-scroll { overflow-x: auto; }
@@ -194,6 +194,11 @@
   .tutor .talk { transform-box: fill-box; transform-origin: center; animation: talk .34s ease-in-out infinite alternate; }
   .ring { animation: ring 1.8s ease-out infinite; transform-origin: center; }
 }
+
+/* flowers for a finished module */
+.flowers svg { position: absolute; top: -60px; animation-name: fall; animation-timing-function: cubic-bezier(.35, .1, .65, 1); animation-fill-mode: both; }
+@keyframes fall { to { transform: translate(var(--sway), calc(100vh + 120px)) rotate(var(--spin)); } }
+@media (prefers-reduced-motion: reduce) { .flowers svg { animation: none; top: calc(var(--sway) * .4 + 12%); } }
 
 @keyframes flow { to { stroke-dashoffset: -28; } }
 @keyframes breathe { 50% { transform: translateY(2.5px); } }

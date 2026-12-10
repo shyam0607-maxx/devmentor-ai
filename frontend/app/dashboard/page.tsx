@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { getUserProgress } from '@/lib/api';
 import { Header, Loading } from '@/components/Site';
+import { useCompletedModules } from '@/lib/progress';
 
 interface Progress {
   dsaProgress: { overallProgress: number };
@@ -30,6 +31,7 @@ export default function Dashboard() {
   const router = useRouter();
   const [name, setName] = useState('');
   const [progress, setProgress] = useState<Progress | null>(null);
+  const fullStack = (useCompletedModules().size / 25) * 100;
 
   useEffect(() => {
     if (!localStorage.getItem('token')) {
@@ -60,7 +62,7 @@ export default function Dashboard() {
         <div className="grid gap-6 md:grid-cols-2">
           {[
             ['Algorithms', progress.dsaProgress.overallProgress || 0, 'Eighteen topics, run step by step.', '/dsa', 'Continue algorithms'],
-            ['Full stack', progress.fullStackProgress?.overallProgress || 0, 'Twenty-five modules across five technologies.', '/fs-learning', 'Continue full stack'],
+            ['Full stack', fullStack, 'Twenty-five modules across five technologies.', '/fs-learning', 'Continue full stack'],
           ].map(([title, value, body, href, action]) => (
             <section key={title} className="panel flex flex-wrap items-center gap-7">
               <Dial value={Number(value)} />

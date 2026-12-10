@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Mic, Square, Video, VideoOff, Volume2, X } from 'lucide-react';
-import { apiCall, getDSATopics } from '@/lib/api';
+import { getDSATopics } from '@/lib/api';
 import { Header, Loading } from '@/components/Site';
 import { Tutor } from '@/components/Tutor';
 import { bestVoice, createSpeaker, englishVoices } from '@/lib/speech';
-import { FULL_STACK, Question, fullStackQuestions, keyTerms } from '@/lib/interview';
+import { FULL_STACK, Question, algorithmQuestions, fullStackQuestions, keyTerms } from '@/lib/interview';
 
 interface Topic { id: string; name: string }
-interface Session { name: string; kind: 'dsa' | 'fullstack'; load: () => Promise<Question[]> }
+interface Session { name: string; load: () => Question[] }
 interface Feedback { passed: boolean; note: string }
 interface Result extends Feedback { question: string; answer: string; model: string }
 
@@ -37,7 +37,6 @@ export default function InterviewPage() {
   const [caption, setCaption] = useState('Hello, I am Maya. Pick a topic and I will interview you.');
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
-  const [checking, setChecking] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [results, setResults] = useState<Result[]>([]);
   const [notice, setNotice] = useState('');
@@ -144,13 +143,12 @@ export default function InterviewPage() {
     setStage('live');
     window.scrollTo(0, 0);
     startCamera();
-    const loading = next.load().catch(() => [] as Question[]);
     await speak(`Hi, I'm Maya, your interviewer. Today we will talk about ${next.name}. Answer by voice or by typing, then press check answer. Take your time.`);
-    const list = await loading;
+    const list = next.load();
     if (mine !== run.current) return;
     if (!list.length) {
-      setCaption("I couldn't load the questions.");
-      setNotice('Check your connection, then end this interview and try again.');
+      setCaption('There are no questions for this topic yet.');
+      setNotice('End this interview and pick another topic.');
       return;
     }
     setQuestions(list);
@@ -188,39 +186,18 @@ export default function InterviewPage() {
 
   const check = async () => {
     const question = questions[index];
-    if (!question || !answer.trim() || !session) return;
-    const mine = run.current;
+    if (!question || !answer.trim()) return;
     stopListening();
-    speaker.current?.stop();
-    setChecking(true);
+    const found = keyTerms(answer, question.correctAnswer);
+    const verdict: Feedback = {
+      passed: found.passed,
+      note: found.passed ? '' : `${found.hit.length ? `You mentioned: ${found.hit.join(', ')}.` : 'None of the key terms came up.'}${found.missed.length ? ` Worth adding: ${found.missed.join(', ')}.` : ''}`,
+    };
     setNotice('');
-    try {
-      let verdict: Feedback;
-      if (session.kind === 'dsa') {
-        const e = await apiCall('/ai/evaluate-answer', {
-          method: 'POST',
-          body: JSON.stringify({ question: question.question, userAnswer: answer, correctAnswer: question.correctAnswer, topic: session.name }),
-        });
-        verdict = { passed: e.isCorrect, note: e.feedback };
-      } else {
-        const found = keyTerms(answer, question.correctAnswer);
-        verdict = {
-          passed: found.passed,
-          note: `${found.hit.length ? `You mentioned: ${found.hit.join(', ')}.` : 'None of the key terms came up.'}${found.missed.length ? ` Worth adding: ${found.missed.join(', ')}.` : ''}`,
-        };
-      }
-      if (mine !== run.current) return;
-      setFeedback(verdict);
-      setResults((r) => [...r, { ...verdict, question: question.question, answer, model: question.correctAnswer }]);
-      setChecking(false);
-      await speak(verdict.passed
-        ? 'Good answer. You covered the main points.'
-        : `Not quite there yet. Here is a model answer. ${question.correctAnswer}`);
-    } catch {
-      setNotice("Your answer couldn't be checked. Press check answer to try again.");
-    } finally {
-      setChecking(false);
-    }
+    setFeedback(verdict);
+    setResults((r) => [...r, { ...verdict, question: question.question, answer, model: question.correctAnswer }]);
+    // Short on purpose: the model answer is on screen to read.
+    await speak(verdict.passed ? "That's the correct answer. Well done." : "That's not quite right. The correct answer is on your screen.");
   };
 
   const advance = async () => {
@@ -312,13 +289,13 @@ export default function InterviewPage() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {track === 'dsa'
                 ? topics.map((t) => (
-                  <button type="button" key={t.id} className="panel !p-5" onClick={() => start({ name: t.name, kind: 'dsa', load: () => apiCall(`/dsa/interview-questions/${t.id}`) })}>
+                  <button type="button" key={t.id} className="panel !p-5" onClick={() => start({ name: t.name, load: () => algorithmQuestions(t.id) })}>
                     <span className="block font-display text-xl">{t.name}</span>
                     <span className="text-sm font-semibold text-accent">Start interview</span>
                   </button>
                 ))
                 : FULL_STACK.map((s) => (
-                  <button type="button" key={s.id} className="panel !p-5" onClick={() => start({ name: s.name, kind: 'fullstack', load: async () => fullStackQuestions(s.techs) })}>
+                  <button type="button" key={s.id} className="panel !p-5" onClick={() => start({ name: s.name, load: () => fullStackQuestions(s.techs) })}>
                     <span className="block font-display text-xl">{s.name}</span>
                     <span className="mb-2 block text-sm text-muted">{s.about}</span>
                     <span className="text-sm font-semibold text-accent">Start interview</span>
@@ -370,7 +347,7 @@ export default function InterviewPage() {
                     {notice && <p className="mt-2 text-sm text-bad" role="alert">{notice}</p>}
                     {feedback ? (
                       <div className="mt-4" role="status">
-                        <p className={`font-bold ${feedback.passed ? 'text-good' : 'text-bad'}`}>{feedback.passed ? 'Covered well' : 'Needs more'}</p>
+                        <p className={`font-bold ${feedback.passed ? 'text-good' : 'text-bad'}`}>{feedback.passed ? 'Correct' : 'Not quite'}</p>
                         <p className="text-sm text-muted">{feedback.note}</p>
                         {!feedback.passed && <p className="mt-2 max-h-36 overflow-y-auto rounded-xl bg-page p-3 text-sm"><strong>Model answer: </strong>{questions[index].correctAnswer}</p>}
                         <button type="button" className="btn btn-primary mt-4" onClick={advance}>{index + 1 < questions.length ? 'Next question' : 'See results'}</button>
@@ -380,8 +357,8 @@ export default function InterviewPage() {
                         {listening
                           ? <button type="button" className="btn" onClick={() => { recognition.current?.stop(); }}><Square size={15} />Stop recording</button>
                           : <button type="button" className="btn" onClick={listen}><Mic size={17} />Speak answer</button>}
-                        <button type="button" className="btn btn-primary" onClick={check} disabled={checking || !answer.trim()}>{checking ? 'Checking…' : 'Check answer'}</button>
-                        <button type="button" className="btn" onClick={advance} disabled={checking}>Skip question</button>
+                        <button type="button" className="btn btn-primary" onClick={check} disabled={!answer.trim()}>Check answer</button>
+                        <button type="button" className="btn" onClick={advance}>Skip question</button>
                       </div>
                     )}
                   </>
@@ -396,7 +373,7 @@ export default function InterviewPage() {
             <section className="stage mb-6 flex flex-wrap items-center gap-6 p-6">
               <div className="w-32"><Tutor mood={mood} /></div>
               <div>
-                <h1 className="title">{session.name}: {passed} of {results.length} covered well</h1>
+                <h1 className="title">{session.name}: {passed} of {results.length} correct</h1>
                 <p className="text-muted">Scores compare the words you used with a model answer, so read the model answers too.</p>
               </div>
             </section>
@@ -405,7 +382,7 @@ export default function InterviewPage() {
                 <li key={i} className="panel">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <h2 className="text-xl">{r.question}</h2>
-                    <span className={`text-sm font-bold ${r.passed ? 'text-good' : 'text-bad'}`}>{r.passed ? 'Covered well' : 'Needs more'}</span>
+                    <span className={`text-sm font-bold ${r.passed ? 'text-good' : 'text-bad'}`}>{r.passed ? 'Correct' : 'Not quite'}</span>
                   </div>
                   <p className="mt-3 text-sm text-muted">You said</p>
                   <p>{r.answer}</p>

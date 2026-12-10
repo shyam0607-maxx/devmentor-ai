@@ -1,39 +1,58 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { CSSProperties, useEffect, useRef, useState } from 'react';
 
 interface CelebrationProps {
   isActive: boolean;
   onComplete?: () => void;
+  title?: string;
 }
 
-/* A burst of gold and sapphire points, then on to the next topic. */
-export function Celebration({ isActive, onComplete }: CelebrationProps) {
+const COLOURS = ['#ff7eb6', '#ffb3d1', '#ffd166', '#b9a7ff', '#ff9f6e', '#ffffff'];
+
+function Flowers() {
+  const [flowers] = useState(() =>
+    Array.from({ length: 70 }, () => ({
+      left: Math.random() * 100,
+      size: 16 + Math.random() * 28,
+      delay: Math.random() * 2.2,
+      time: 3 + Math.random() * 2.5,
+      sway: -70 + Math.random() * 140,
+      spin: -360 + Math.random() * 720,
+      colour: COLOURS[Math.floor(Math.random() * COLOURS.length)],
+    })));
+  return (
+    <div className="flowers" aria-hidden="true">
+      {flowers.map((f, i) => (
+        <svg key={i} viewBox="-20 -20 40 40" width={f.size} height={f.size}
+          style={{ left: `${f.left}%`, animationDelay: `${f.delay}s`, animationDuration: `${f.time}s`, '--sway': `${f.sway}px`, '--spin': `${f.spin}deg` } as CSSProperties}>
+          {[0, 72, 144, 216, 288].map((a) => <ellipse key={a} cy="-10" rx="6.5" ry="9.5" fill={f.colour} stroke="#d9588f" strokeOpacity=".35" transform={`rotate(${a})`} />)}
+          <circle r="5" fill="#f4b41a" />
+        </svg>
+      ))}
+    </div>
+  );
+}
+
+/* Flowers fall to mark a finished module, then the lesson moves on. */
+export function Celebration({ isActive, onComplete, title = 'Module complete' }: CelebrationProps) {
   const done = useRef(onComplete);
   useEffect(() => { done.current = onComplete; });
   useEffect(() => {
     if (!isActive) return;
-    const timer = setTimeout(() => done.current?.(), 2400);
+    const timer = setTimeout(() => done.current?.(), 5200);
     return () => clearTimeout(timer);
   }, [isActive]);
 
   if (!isActive) return null;
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center bg-page/90" role="status">
-      <svg viewBox="-200 -200 400 400" className="col-start-1 row-start-1 w-[min(90vw,34rem)]" aria-hidden="true">
-        {Array.from({ length: 36 }, (_, i) => {
-          const a = (i / 36) * Math.PI * 2, r = i % 2 ? 175 : 140;
-          return (
-            <motion.circle key={i} r={i % 3 ? 3 : 5} fill={i % 2 ? '#b8904a' : '#3b2fb8'}
-              initial={{ cx: 0, cy: 0, opacity: 0 }}
-              animate={{ cx: Math.cos(a) * r, cy: Math.sin(a) * r, opacity: [0, 1, 0] }}
-              transition={{ duration: 1.8, ease: 'easeOut', delay: (i % 4) * 0.08 }} />
-          );
-        })}
-        <motion.circle r="105" fill="none" stroke="#b8904a" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1 }} />
-      </svg>
-      <p className="col-start-1 row-start-1 font-display text-3xl">Topic complete</p>
+    <div className="fixed inset-0 z-[100] grid place-items-center overflow-hidden bg-night/40 p-5" role="status">
+      <Flowers />
+      <div className="panel relative z-10 max-w-sm text-center">
+        <p className="font-display text-3xl">{title}</p>
+        <p className="mt-2 mb-5 text-muted">Lovely work. Every one you finish makes the next one easier.</p>
+        <button type="button" className="btn btn-primary" onClick={() => done.current?.()} autoFocus>Keep learning</button>
+      </div>
     </div>
   );
 }
