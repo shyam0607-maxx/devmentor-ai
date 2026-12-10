@@ -58,10 +58,10 @@ export function Code({ code, children }: { code: string; children?: ReactNode })
     setTimeout(() => setCopied(false), 2000);
   };
   return (
-    <div className="overflow-hidden rounded-xl border border-rule bg-[#081619]">
-      <div className="flex items-center justify-between gap-3 border-b border-rule px-4 py-2">
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
         <div>{children}</div>
-        <button type="button" onClick={copy} className="inline-flex items-center gap-2 text-sm text-mist hover:text-brass">
+        <button type="button" onClick={copy} className="inline-flex items-center gap-2 text-sm text-muted hover:text-accent">
           {copied ? <Check size={15} /> : <Copy size={15} />}
           {copied ? 'Copied' : 'Copy'}
         </button>

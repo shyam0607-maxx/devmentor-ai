@@ -46,19 +46,19 @@ export default function LoginPage() {
   return (
     <AuthFrame title="Welcome back" lede="Log in to pick up where you left off.">
       <form onSubmit={handleSubmit} className="space-y-5">
-        {error && <p role="alert" className="text-garnet">{error}</p>}
+        {error && <p role="alert" className="text-bad">{error}</p>}
         <label className="block">
-          <span className="mb-2 block text-sm text-mist">Email</span>
+          <span className="mb-2 block text-sm text-muted">Email</span>
           <input className="field" type="email" name="email" autoComplete="email" value={formData.email} onChange={handleChange} />
         </label>
         <label className="block">
-          <span className="mb-2 block text-sm text-mist">Password</span>
+          <span className="mb-2 block text-sm text-muted">Password</span>
           <input className="field" type="password" name="password" autoComplete="current-password" value={formData.password} onChange={handleChange} />
         </label>
-        <button type="submit" disabled={loading} className="btn btn-brass w-full">{loading ? 'Logging in…' : 'Log in'}</button>
+        <button type="submit" disabled={loading} className="btn btn-primary w-full">{loading ? 'Logging in…' : 'Log in'}</button>
       </form>
-      <p className="mt-6 text-mist">New here? <Link href="/signup" className="text-brass underline underline-offset-4">Create an account</Link></p>
-      <p className="mt-4 border-t border-rule pt-4 text-sm text-mist">Demo account: demo@example.com, password demo123</p>
+      <p className="mt-6 text-muted">New here? <Link href="/signup" className="text-accent underline underline-offset-4">Create an account</Link></p>
+      <p className="mt-4 border-t border-line pt-4 text-sm text-muted">Demo account: demo@example.com, password demo123</p>
     </AuthFrame>
   );
 }

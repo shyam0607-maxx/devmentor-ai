@@ -5,7 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Header, Loading } from '@/components/Site';
 import { Code, Notes } from '@/components/Reading';
-import { Board, Stage, centre } from '@/components/Stage';
+import { Lenses, Viewer } from '@/components/Stage';
+import { story } from '@/lib/viz/stories';
 import { Celebration } from '@/lib/celebration';
 import { apiCall } from '@/lib/api';
 import { LESSONS } from '@/lib/lessons';
@@ -16,6 +17,9 @@ interface Topic {
   codeExamples: Record<string, string>;
   timeComplexity: string; spaceComplexity: string; difficulty: string;
 }
+
+/* Scenes where block height follows the number on it, in 3D. */
+const BARS: Record<string, number> = { 'merge-sort': 40, 'arrays-basics': 40, 'binary-search': 16 };
 
 const LANGUAGES: [string, string][] = [['java', 'Java'], ['python', 'Python'], ['cpp', 'C++']];
 
@@ -48,11 +52,11 @@ function Playground({ kind }: { kind: 'stacks' | 'queues' }) {
     <section className="mt-16">
       <h2 className="title mb-4">Try it yourself</h2>
       <div className="stage">
-        <div ref={centre} className="stage-scroll"><Board frame={(stack ? stackFrame : queueFrame)(items, message, peek)} label={stack ? 'Your stack' : 'Your queue'} view={stack ? [230, 40, 360, 380] : [60, 110, 680, 210]} /></div>
+        <Viewer frame={(stack ? stackFrame : queueFrame)(items, message, peek)} label={stack ? 'Your stack' : 'Your queue'} view={stack ? [230, 40, 360, 380] : [60, 110, 680, 210]} />
         <p className="stage-caption" aria-live="polite">{message}</p>
         <form onSubmit={add} className="flex flex-wrap justify-center gap-3 px-4 pb-4">
           <input className="field !w-32" inputMode="numeric" maxLength={4} value={value} onChange={(e) => setValue(e.target.value)} aria-label="Value" placeholder="Value" />
-          <button type="submit" className="btn btn-brass">{stack ? 'Push' : 'Enqueue'}</button>
+          <button type="submit" className="btn btn-primary">{stack ? 'Push' : 'Enqueue'}</button>
           <button type="button" className="btn" onClick={remove}>{stack ? 'Pop' : 'Dequeue'}</button>
           <button type="button" className="btn" onClick={() => (out ? act(items, `Next out is ${out.v}.`, true) : setMessage('It is empty.'))}>Peek</button>
           <button type="button" className="btn" onClick={() => act([], 'Cleared.')}>Clear</button>
@@ -99,7 +103,7 @@ function Lesson({ slug }: { slug: string }) {
         <main className="shell py-24">
           <h1 className="display mb-4">{lesson ? "This lesson didn't load" : 'No such topic'}</h1>
           <p className="lede mb-8">{error || 'Pick a topic from the list.'}</p>
-          <Link href="/dsa" className="btn btn-brass">All topics</Link>
+          <Link href="/dsa" className="btn btn-primary">All topics</Link>
         </main>
       </>
     );
@@ -111,16 +115,19 @@ function Lesson({ slug }: { slug: string }) {
       <Celebration isActive={celebrating} onComplete={() => { setCelebrating(false); router.push(next ? `/dsa/${next.slug}` : '/dsa'); }} />
       <Header />
       <main className="shell py-7">
-        <p className="text-mist"><Link href="/dsa" className="hover:text-brass">Algorithms</Link> / Topic {index + 1} of {LESSONS.length}</p>
+        <p className="text-muted"><Link href="/dsa" className="hover:text-accent">Algorithms</Link> / Topic {index + 1} of {LESSONS.length}</p>
         <h1 className="title mt-2 mb-1 md:!text-5xl">{topic.name}</h1>
         <p className="lede">{topic.description}</p>
-        <dl className="mt-4 mb-5 flex flex-wrap gap-x-12 gap-y-2 border-y border-rule py-2">
+        <dl className="mt-4 mb-5 flex flex-wrap gap-x-12 gap-y-2 border-y border-line py-2">
           {[['Level', topic.difficulty], ['Time', topic.timeComplexity], ['Space', topic.spaceComplexity]].map(([k, v]) => (
-            <div key={k}><dt className="text-sm text-mist">{k}</dt><dd className="text-brass">{v}</dd></div>
+            <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="text-accent">{v}</dd></div>
           ))}
         </dl>
 
-        {frames && <Stage frames={frames} label={`${topic.name} animation`} />}
+        <Lenses label={topic.name} lenses={[
+          { name: 'Step by step', frames: frames ?? [], grow: BARS[slug] },
+          { name: 'Everyday picture', frames: story(slug) },
+        ]} />
         {(slug === 'stacks' || slug === 'queues') && <Playground kind={slug} />}
 
         <div className="mt-16 grid gap-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
@@ -129,7 +136,7 @@ function Lesson({ slug }: { slug: string }) {
             <h2 className="text-xl mb-3">At a glance</h2>
             <dl>
               {lesson.facts.map(([k, v]) => (
-                <div key={k} className="border-t border-rule py-3"><dt className="text-brass">{k}</dt><dd className="text-sm text-mist">{v}</dd></div>
+                <div key={k} className="border-t border-line py-3"><dt className="text-accent">{k}</dt><dd className="text-sm text-muted">{v}</dd></div>
               ))}
             </dl>
           </aside>
@@ -141,16 +148,16 @@ function Lesson({ slug }: { slug: string }) {
             <div className="flex gap-1">
               {LANGUAGES.map(([id, name]) => (
                 <button type="button" key={id} onClick={() => setLanguage(id)} aria-pressed={language === id}
-                  className={`rounded-full px-4 py-1 text-sm ${language === id ? 'bg-brass text-lacquer' : 'text-mist hover:text-porcelain'}`}>{name}</button>
+                  className={`rounded-full px-4 py-1 text-sm ${language === id ? 'bg-accent text-white' : 'text-muted hover:text-ink'}`}>{name}</button>
               ))}
             </div>
           </Code>
         </section>
 
-        {saveError && <p role="alert" className="mt-8 text-garnet">{saveError}</p>}
-        <nav className="mt-12 flex flex-wrap justify-between gap-4 border-t border-rule pt-8">
+        {saveError && <p role="alert" className="mt-8 text-bad">{saveError}</p>}
+        <nav className="mt-12 flex flex-wrap justify-between gap-4 border-t border-line pt-8">
           <Link href={previous ? `/dsa/${previous.slug}` : '/dsa'} className="btn">{previous ? 'Previous topic' : 'All topics'}</Link>
-          <button type="button" onClick={complete} className="btn btn-brass">Mark as complete</button>
+          <button type="button" onClick={complete} className="btn btn-primary">Mark as complete</button>
         </nav>
       </main>
     </>

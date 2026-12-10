@@ -17,11 +17,11 @@ interface Progress {
 function Dial({ value }: { value: number }) {
   return (
     <svg viewBox="0 0 120 120" className="w-36 flex-none" role="img" aria-label={`${value}% complete`}>
-      <circle cx="60" cy="60" r="54" fill="none" stroke="var(--color-rule)" strokeWidth="6" strokeDasharray="1.5 5.2" />
-      <motion.circle cx="60" cy="60" r="45" fill="none" stroke="var(--color-brass)" strokeWidth="4" strokeLinecap="round"
+      <circle cx="60" cy="60" r="54" fill="none" stroke="var(--color-line)" strokeWidth="6" strokeDasharray="1.5 5.2" />
+      <motion.circle cx="60" cy="60" r="45" fill="none" stroke="var(--color-gold)" strokeWidth="4" strokeLinecap="round"
         transform="rotate(-90 60 60)" initial={{ pathLength: 0 }} animate={{ pathLength: value / 100, opacity: value ? 1 : 0 }}
         transition={{ duration: 1.4, ease: 'easeOut' }} />
-      <text x="60" y="68" textAnchor="middle" fill="var(--color-porcelain)" fontSize="24" style={{ fontFamily: 'var(--font-display)' }}>{Math.round(value)}%</text>
+      <text x="60" y="68" textAnchor="middle" fill="var(--color-ink)" fontSize="24" style={{ fontFamily: 'var(--font-display)' }}>{Math.round(value)}%</text>
     </svg>
   );
 }
@@ -66,8 +66,8 @@ export default function Dashboard() {
               <Dial value={Number(value)} />
               <div className="min-w-48 flex-1">
                 <h2 className="title mb-2">{title}</h2>
-                <p className="mb-5 text-mist">{body}</p>
-                <Link href={String(href)} className="btn btn-brass">{action}</Link>
+                <p className="mb-5 text-muted">{body}</p>
+                <Link href={String(href)} className="btn btn-primary">{action}</Link>
               </div>
             </section>
           ))}
@@ -79,16 +79,16 @@ export default function Dashboard() {
             <Link href="/interview" className="btn">Start an interview</Link>
           </div>
           {interviews.length ? (
-            <ul className="border-t border-rule">
+            <ul className="border-t border-line">
               {interviews.slice(0, 5).map((it, i) => (
-                <li key={i} className="flex justify-between gap-4 border-b border-rule py-4">
-                  <span>{it.topic} <span className="text-mist">({it.difficulty})</span></span>
-                  <span className="text-brass tabular-nums">{it.score}/100</span>
+                <li key={i} className="flex justify-between gap-4 border-b border-line py-4">
+                  <span>{it.topic} <span className="text-muted">({it.difficulty})</span></span>
+                  <span className="text-accent tabular-nums">{it.score}/100</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="border-t border-rule py-6 text-mist">No interviews yet. Pick a topic and your scores will be listed here.</p>
+            <p className="border-t border-line py-6 text-muted">No interviews yet. Pick a topic and your scores will be listed here.</p>
           )}
         </section>
       </main>

@@ -39,16 +39,16 @@ export default function DSAPage() {
       <main className="shell py-14">
         <h1 className="display mb-4">Algorithms</h1>
         <p className="lede mb-12">Work down the list in order. Each topic builds on the ones above it.</p>
-        <ol className="border-t border-rule">
+        <ol className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {LESSONS.map((lesson, i) => {
             const topic = topics.find((t) => t.id === lesson.slug);
             if (!topic) return null;
             return (
               <li key={lesson.slug}>
-                <Link href={`/dsa/${lesson.slug}`} className="row !justify-start">
-                  <span className="w-8 flex-none tabular-nums text-mist">{i + 1}</span>
-                  <span className="font-display text-2xl md:w-96 md:flex-none">{topic.name}</span>
-                  <span className="hidden truncate text-mist md:block">{topic.description}</span>
+                <Link href={`/dsa/${lesson.slug}`} className="panel h-full">
+                  <span className="font-display text-3xl text-gold">{i + 1}</span>
+                  <span className="mt-3 block font-display text-xl leading-snug">{topic.name}</span>
+                  <span className="mt-1 block text-sm text-muted">{topic.description}</span>
                 </Link>
               </li>
             );

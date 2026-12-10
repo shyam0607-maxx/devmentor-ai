@@ -67,17 +67,17 @@ export default function SignupPage() {
   };
 
   return (
-    <AuthFrame title="Create your account" lede="Free, and your progress is saved as you go.">
+    <AuthFrame title="Create your account" lede="Free to use. Pick where you want to start.">
       <form onSubmit={handleSubmit} className="space-y-5">
-        {error && <p role="alert" className="text-garnet">{error}</p>}
+        {error && <p role="alert" className="text-bad">{error}</p>}
         {FIELDS.map(([key, label, type, autoComplete]) => (
           <label key={key} className="block">
-            <span className="mb-2 block text-sm text-mist">{label}</span>
+            <span className="mb-2 block text-sm text-muted">{label}</span>
             <input className="field" type={type} name={key} autoComplete={autoComplete} value={formData[key]} onChange={handleChange} />
           </label>
         ))}
         <label className="block">
-          <span className="mb-2 block text-sm text-mist">Learning path</span>
+          <span className="mb-2 block text-sm text-muted">Learning path</span>
           <select className="field" value={learningPath} onChange={(e) => setLearningPath(e.target.value)}>
             <option value="dsa">Data structures and algorithms</option>
             <option value="mern">MERN stack</option>
@@ -85,9 +85,9 @@ export default function SignupPage() {
             <option value="both">Algorithms and full stack</option>
           </select>
         </label>
-        <button type="submit" disabled={loading} className="btn btn-brass w-full">{loading ? 'Creating account…' : 'Create account'}</button>
+        <button type="submit" disabled={loading} className="btn btn-primary w-full">{loading ? 'Creating account…' : 'Create account'}</button>
       </form>
-      <p className="mt-6 text-mist">Already have an account? <Link href="/login" className="text-brass underline underline-offset-4">Log in</Link></p>
+      <p className="mt-6 text-muted">Already have an account? <Link href="/login" className="text-accent underline underline-offset-4">Log in</Link></p>
     </AuthFrame>
   );
 }

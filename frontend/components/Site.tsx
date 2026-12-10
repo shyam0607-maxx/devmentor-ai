@@ -1,43 +1,53 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { Layers, LayoutDashboard, LogOut, Mic, Network } from 'lucide-react';
 
 export function Brand({ href = '/' }: { href?: string }) {
   return (
-    <Link href={href} className="inline-flex items-center gap-3 font-display text-xl">
-      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="var(--color-brass)">
-        <circle cx="14" cy="14" r="12.5" />
-        <circle cx="14" cy="14" r="8" strokeDasharray="1.5 2.7" strokeWidth="2.5" />
-        <circle cx="14" cy="14" r="2.5" fill="var(--color-brass)" />
+    <Link href={href} className="inline-flex items-center gap-2 font-display text-xl sm:gap-3 sm:text-2xl">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <path d="M15 1 28 8.5v13L15 29 2 21.5v-13Z" fill="#3a2eb5" />
+        <path d="M15 1 28 8.5 15 16 2 8.5Z" fill="#e9c987" />
+        <path d="M15 16v13L2 21.5v-13Z" fill="#5b4ed6" />
       </svg>
       DevMentor
     </Link>
   );
 }
 
+const NAV = [
+  ['/dashboard', 'Dashboard', LayoutDashboard],
+  ['/dsa', 'Algorithms', Network],
+  ['/fs-learning', 'Full stack', Layers],
+  ['/interview', 'Interview', Mic],
+] as const;
+
+/* A side rail on wide screens, a top bar on small ones. */
 export function Header() {
   const router = useRouter();
+  const path = usePathname() ?? '';
   const logout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     router.push('/');
   };
   return (
-    <header className="border-b border-rule">
-      <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4">
-        <Brand href="/dashboard" />
-        <nav className="flex flex-wrap items-center gap-5 text-mist">
-          <Link href="/dsa" className="hover:text-brass">Algorithms</Link>
-          <Link href="/fs-learning" className="hover:text-brass">Full stack</Link>
-          <Link href="/interview" className="hover:text-brass">Interview</Link>
-          <button type="button" onClick={logout} className="hover:text-garnet">Log out</button>
-        </nav>
-      </div>
+    <header className="rail">
+      <Brand href="/dashboard" />
+      <nav aria-label="Main">
+        {NAV.map(([href, name, Icon]) => (
+          <Link key={href} href={href} className="rail-link" aria-current={path.startsWith(href) ? 'page' : undefined}>
+            <Icon size={18} aria-hidden="true" />{name}
+          </Link>
+        ))}
+      </nav>
+      <button type="button" onClick={logout} className="rail-link"><LogOut size={18} aria-hidden="true" />Log out</button>
     </header>
   );
 }
 
 export function Loading({ label }: { label: string }) {
-  return <div className="min-h-screen grid place-items-center text-mist" role="status">{label}</div>;
+  return <div className="min-h-screen grid place-items-center text-muted" role="status">{label}</div>;
 }

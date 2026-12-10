@@ -1,779 +1,423 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { getDSATopics, apiCall } from '@/lib/api';
-import { ArrowLeft, Mic, MicOff, Video, VideoOff, LogOut, Send } from 'lucide-react';
+import { Mic, Square, Video, VideoOff, Volume2, X } from 'lucide-react';
+import { apiCall, getDSATopics } from '@/lib/api';
+import { Header, Loading } from '@/components/Site';
+import { Tutor } from '@/components/Tutor';
+import { bestVoice, createSpeaker, englishVoices } from '@/lib/speech';
+import { FULL_STACK, Question, fullStackQuestions, keyTerms } from '@/lib/interview';
 
-interface Topic {
-  id: string;
-  name: string;
-  module: number;
-}
+interface Topic { id: string; name: string }
+interface Session { name: string; kind: 'dsa' | 'fullstack'; load: () => Promise<Question[]> }
+interface Feedback { passed: boolean; note: string }
+interface Result extends Feedback { question: string; answer: string; model: string }
 
-interface Question {
-  id: string;
-  question: string;
-  correctAnswer: string;
-  difficulty: string;
-}
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const recognitionClass = () => (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
-interface InterviewResult {
-  question: string;
-  userAnswer: string;
-  correctAnswer: string;
-  isCorrect: boolean;
-}
+const MIC_ERRORS: Record<string, string> = {
+  'no-speech': "I didn't hear anything. Press the microphone and try again.",
+  'audio-capture': 'No microphone was found. Connect one, or type your answer.',
+  'not-allowed': 'Microphone access is blocked. Allow it from the address bar, or type your answer.',
+  network: 'Voice recognition needs an internet connection. You can type your answer instead.',
+};
 
 export default function InterviewPage() {
   const router = useRouter();
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const recognitionRef = useRef<any>(null);
-
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [stage, setStage] = useState<'topic-selection' | 'interview' | 'results'>('topic-selection');
-  const [selectedTopic, setSelectedTopic] = useState<Topic | null>(null);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [micActive, setMicActive] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null);
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [topics, setTopics] = useState<Topic[] | null>(null);
+  const [track, setTrack] = useState<'dsa' | 'fullstack'>('dsa');
+  const [stage, setStage] = useState<'setup' | 'live' | 'results'>('setup');
+  const [session, setSession] = useState<Session | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [userAnswer, setUserAnswer] = useState('');
-  const [interviewResults, setInterviewResults] = useState<InterviewResult[]>([]);
-  const [botIntroduced, setBotIntroduced] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [transcript, setTranscript] = useState('');
-  const [showDeviceTest, setShowDeviceTest] = useState(false);
-  const [micTestResult, setMicTestResult] = useState<string | null>(null);
-  const [speakerTestResult, setSpeakerTestResult] = useState<string | null>(null);
+  const [index, setIndex] = useState(-1); // -1 while the tutor introduces herself
+  const [answer, setAnswer] = useState('');
+  const [interim, setInterim] = useState('');
+  const [caption, setCaption] = useState('Hello, I am Maya. Pick a topic and I will interview you.');
+  const [speaking, setSpeaking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [results, setResults] = useState<Result[]>([]);
+  const [notice, setNotice] = useState('');
+  const [camera, setCamera] = useState(false);
+  const [voices, setVoices] = useState<string[]>([]);
+  const [voice, setVoice] = useState('');
+  const [rate, setRate] = useState(0.95);
+  const [micTest, setMicTest] = useState('');
 
-  // Load topics
+  const speaker = useRef<ReturnType<typeof createSpeaker>>(null);
+  const recognition = useRef<any>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
+  const run = useRef(0); // changes whenever an interview starts or is left
+
   useEffect(() => {
-    const loadTopics = async () => {
-      try {
-        const token = localStorage.getItem('token');
-        if (!token) {
-          router.push('/login');
-          return;
-        }
-
-        const topicsData = await getDSATopics();
-        setTopics(topicsData);
-      } catch (err) {
-        console.error('Failed to load topics:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadTopics();
-
-    // Initialize speech recognition (client-side only)
-    if (typeof window !== 'undefined') {
-      const SpeechRecognition = (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
-      if (SpeechRecognition) {
-        recognitionRef.current = new SpeechRecognition();
-        recognitionRef.current.continuous = true;
-        recognitionRef.current.interimResults = true;
-        recognitionRef.current.lang = 'en-US';
-        recognitionRef.current.maxAlternatives = 1;
-        console.log('✅ Speech Recognition initialized successfully');
-
-        recognitionRef.current.onstart = () => {
-          console.log('✅ Speech recognition started - listening for voice...');
-          setIsListening(true);
-          setTranscript('');
-          setUserAnswer('');
-        };
-
-        recognitionRef.current.onend = () => {
-          console.log('Speech recognition ended');
-          setIsListening(false);
-        };
-
-        recognitionRef.current.onresult = (event: any) => {
-          let interimTranscript = '';
-          let finalTranscript = '';
-
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const transcript = event.results[i][0].transcript.trim();
-            const confidence = event.results[i][0].confidence;
-            console.log(`📝 Result ${i}: "${transcript}" (confidence: ${(confidence * 100).toFixed(0)}%, final: ${event.results[i].isFinal})`);
-
-            if (event.results[i].isFinal) {
-              finalTranscript += transcript + ' ';
-            } else {
-              interimTranscript += transcript;
-            }
-          }
-
-          if (finalTranscript) {
-            const trimmedAnswer = finalTranscript.trim();
-            console.log('✅ Final transcript captured:', trimmedAnswer);
-            setUserAnswer(trimmedAnswer);
-            setTranscript('');
-          } else if (interimTranscript) {
-            console.log('⏳ Interim transcript:', interimTranscript);
-            setTranscript(interimTranscript);
-          }
-        };
-
-        recognitionRef.current.onerror = (event: any) => {
-          console.error('Speech recognition error:', event.error);
-          setIsListening(false);
-
-          const errorMessages: { [key: string]: string } = {
-            'no-speech': 'No speech detected. Make sure to:\n• Speak clearly and loudly\n• Check microphone is working\n• Speak for at least 1 second\n\nTry again!',
-            'audio-capture': 'Microphone not found:\n• Check microphone is connected\n• Grant browser permission\n• Try a different browser',
-            'network': 'Connection error. Check internet and try again.',
-            'not-allowed': 'Microphone permission denied:\n• Click the camera icon in address bar\n• Allow microphone access\n• Reload the page',
-            'service-not-allowed': 'Speech service blocked. Try using Chrome or Edge browser.',
-          };
-
-          const errorMsg = errorMessages[event.error] || `Speech error: ${event.error}`;
-          console.log('Error message shown:', errorMsg);
-          alert(errorMsg);
-
-          // Auto-retry for no-speech errors
-          if (event.error === 'no-speech') {
-            console.log('Retrying speech recognition...');
-            setTimeout(() => {
-              if (recognitionRef.current) {
-                try {
-                  recognitionRef.current.start();
-                } catch (e) {
-                  console.error('Could not retry:', e);
-                }
-              }
-            }, 1000);
-          }
-        };
-      } else {
-        console.warn('Speech Recognition not supported in this browser');
-        alert('Speech Recognition is not supported in your browser. Please use Chrome, Edge, or Safari.');
-      }
-    }
+    if (!localStorage.getItem('token')) { router.push('/login'); return; }
+    getDSATopics().then(setTopics).catch(() => { setTopics([]); setNotice("Algorithm topics didn't load. Full-stack interviews still work."); });
   }, [router]);
 
-  // Start camera
+  // Voices arrive asynchronously in most browsers.
+  useEffect(() => {
+    if (!window.speechSynthesis) return;
+    const load = () => {
+      const list = englishVoices();
+      if (!list.length) return;
+      setVoices(list.map((v) => v.name));
+      setVoice((current) => current || bestVoice(list)?.name || '');
+    };
+    load();
+    window.speechSynthesis.addEventListener('voiceschanged', load);
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', load);
+  }, []);
+
+  const stopListening = useCallback(() => {
+    recognition.current?.abort();
+    recognition.current = null;
+    setListening(false);
+    setInterim('');
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    setCamera(false);
+  }, []);
+
+  const leave = useCallback(() => {
+    run.current++;
+    speaker.current?.stop();
+    stopListening();
+    stopCamera();
+    setSpeaking(false);
+  }, [stopListening, stopCamera]);
+
+  useEffect(() => leave, [leave]);
+
+  const speak = async (text: string) => {
+    speaker.current ??= createSpeaker();
+    const mine = run.current;
+    stopListening(); // never listen to the tutor's own voice
+    setCaption(text);
+    setSpeaking(true);
+    await speaker.current.say(text, { voice, rate });
+    if (mine === run.current) setSpeaking(false);
+  };
+
   const startCamera = async () => {
+    const mine = run.current;
     try {
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices) {
-        alert('Camera not supported in this browser');
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: true
-      });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        setCameraActive(true);
-      }
-    } catch (err: any) {
-      console.error('Camera error:', err);
-      const errorMsg = err?.name === 'NotAllowedError'
-        ? 'Camera/microphone permission denied. Please allow in browser settings.'
-        : err?.name === 'NotFoundError'
-        ? 'Camera/microphone not found. Please check your device.'
-        : 'Unable to access camera. Please check permissions.';
-      alert(errorMsg);
+      // Video only: playing the microphone back would drown out the tutor.
+      const media = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 } } });
+      if (mine !== run.current) { media.getTracks().forEach((t) => t.stop()); return; }
+      stream.current = media;
+      if (video.current) video.current.srcObject = media;
+      setCamera(true);
+    } catch {
+      setNotice('The camera is off or blocked. The interview works without it.');
     }
   };
 
-  // Stop camera
-  const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const tracks = (videoRef.current.srcObject as MediaStream).getTracks();
-      tracks.forEach(track => track.stop());
-      setCameraActive(false);
-    }
+  const attachVideo = useCallback((el: HTMLVideoElement | null) => {
+    video.current = el;
+    if (el) el.srcObject = stream.current;
+  }, []);
+
+  const ask = async (list: Question[], i: number) => {
+    setIndex(i);
+    setAnswer('');
+    setFeedback(null);
+    setNotice('');
+    await speak(list[i].question);
   };
 
-  // Get female voice - prioritize sweet, clear female voices
-  const getFemaleVoice = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-
-    const voices = window.speechSynthesis.getVoices();
-    console.log('Available voices:', voices.map(v => v.name));
-
-    // Priority 1: Explicit female voices with good names
-    const priorityNames = [
-      'Victoria',
-      'Samantha',
-      'Moira',
-      'Fiona',
-      'Google UK English Female',
-      'Google US English Female',
-      'Microsoft Zira',
-      'Microsoft Aria',
-      'Google English US Female',
-    ];
-
-    for (const name of priorityNames) {
-      const voice = voices.find(v => v.name.includes(name));
-      if (voice) {
-        console.log('Using priority voice:', voice.name);
-        return voice;
-      }
-    }
-
-    // Priority 2: Any voice explicitly marked as female
-    const femaleVoice = voices.find(voice =>
-      voice.name.toLowerCase().includes('female') ||
-      voice.name.toLowerCase().includes('woman') ||
-      voice.name.toLowerCase().includes('lady')
-    );
-    if (femaleVoice) {
-      console.log('Using female-marked voice:', femaleVoice.name);
-      return femaleVoice;
-    }
-
-    // Priority 3: Google voices (usually better quality)
-    const googleVoice = voices.find(v => v.name.includes('Google'));
-    if (googleVoice) {
-      console.log('Using Google voice:', googleVoice.name);
-      return googleVoice;
-    }
-
-    // Fallback: First available voice
-    console.log('Using default voice:', voices[1]?.name || voices[0]?.name);
-    return voices.length > 1 ? voices[1] : voices[0];
-  };
-
-  // Text to speech with female voice
-  const speakText = (text: string) => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.95;
-      utterance.pitch = 1.2;
-      utterance.volume = 1;
-
-      const femaleVoice = getFemaleVoice();
-      if (femaleVoice) {
-        utterance.voice = femaleVoice;
-      }
-
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => setIsSpeaking(false);
-      utterance.onerror = () => setIsSpeaking(false);
-      window.speechSynthesis.speak(utterance);
-    }
-  };
-
-  // Test microphone - record and playback
-  const testMicrophone = async () => {
-    try {
-      setMicTestResult('Testing microphone... Speak now!');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
-      const audioChunks: BlobPart[] = [];
-
-      mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
-      mediaRecorder.start();
-
-      setTimeout(() => {
-        mediaRecorder.stop();
-        mediaRecorder.onstop = () => {
-          const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
-          const audioUrl = URL.createObjectURL(audioBlob);
-          const audio = new Audio(audioUrl);
-          audio.play();
-          setMicTestResult('Microphone works! You should hear your voice played back.');
-
-          // Stop the stream
-          stream.getTracks().forEach(track => track.stop());
-        };
-      }, 3000);
-    } catch (err: any) {
-      setMicTestResult('Microphone test failed: ' + err.message);
-    }
-  };
-
-  // Test speaker - bot says test message
-  const testSpeaker = () => {
-    setSpeakerTestResult('Testing speaker...');
-    speakText('Hello! I am your AI interviewer. This is a test of my voice. Can you hear me clearly?');
-    setSpeakerTestResult('Speaker test: Listen carefully!');
-  };
-
-  // Start listening to user answer
-  const startListening = () => {
-    if (typeof window !== 'undefined') {
-      if (!recognitionRef.current) {
-        alert('Speech Recognition not available in your browser.\n\nSupported: Chrome, Edge, Safari\n\nPlease type your answer manually or use a supported browser.');
-        return;
-      }
-
-      try {
-        setUserAnswer('');
-        setTranscript('');
-        setIsListening(true);
-        console.log('Starting speech recognition...');
-        console.log('Recognition object ready:', !!recognitionRef.current);
-
-        // Stop any existing recognition first
-        try {
-          recognitionRef.current.stop();
-          console.log('Stopped previous recognition');
-        } catch (e) {
-          console.log('No previous recognition to stop');
-        }
-
-        // Wait and then start
-        setTimeout(() => {
-          recognitionRef.current.start();
-          console.log('Speech recognition started');
-        }, 100);
-
-      } catch (err: any) {
-        console.error('Error starting speech recognition:', err);
-        setIsListening(false);
-        alert('Microphone error. Please:\n\n1. Grant microphone permission\n2. Close other apps using microphone\n3. Try refreshing the page\n4. Use Chrome, Edge, or Safari\n\nOr type your answer manually.');
-      }
-    }
-  };
-
-  // Start interview
-  const startInterview = async (topic: Topic) => {
-    setSelectedTopic(topic);
-    await startCamera();
-    setStage('interview');
-    setBotIntroduced(true);
-
-    // Bot introduction - in parts with gaps
-    const intro1 = "Hi, I'm your AI interviewer";
-    const intro2 = `I will be conducting a mock interview on ${topic.name}`;
-    const intro3 = "I will ask you questions, and you need to answer them";
-    const intro4 = "After each answer, I will tell you if it's correct or not";
-    const intro5 = "At the end, I will provide you with the correct answers for all questions";
-    const intro6 = "Let's start!";
-
-    // Speak intro parts with gaps
-    speakText(intro1);
-
-    setTimeout(() => {
-      speakText(intro2);
-    }, 2500);
-
-    setTimeout(() => {
-      speakText(intro3);
-    }, 5500);
-
-    setTimeout(() => {
-      speakText(intro4);
-    }, 8000);
-
-    setTimeout(() => {
-      speakText(intro5);
-    }, 10500);
-
-    setTimeout(() => {
-      speakText(intro6);
-    }, 13000);
-
-    // Load questions after intro
-    setTimeout(() => {
-      loadQuestions(topic);
-    }, 14500);
-  };
-
-  // Load questions for selected topic
-  const loadQuestions = async (topic: Topic) => {
-    try {
-      // Get questions from backend
-      const questionsData = await apiCall(`/dsa/interview-questions/${topic.id}`, {
-        method: 'GET'
-      });
-      setQuestions(questionsData);
-      setCurrentQuestionIndex(0);
-      setCurrentQuestion(questionsData[0]);
-
-      // Ask first question
-      setTimeout(() => {
-        speakText(questionsData[0].question);
-      }, 500);
-    } catch (err) {
-      console.error('Failed to load questions:', err);
-      alert('Failed to load interview questions');
-    }
-  };
-
-  // Submit answer
-  const submitAnswer = async () => {
-    if (!currentQuestion || !userAnswer.trim()) {
-      console.log('⚠️ Cannot submit: no answer or no question');
+  const start = async (next: Session) => {
+    leave();
+    const mine = run.current;
+    setSession(next);
+    setQuestions([]);
+    setResults([]);
+    setIndex(-1);
+    setFeedback(null);
+    setNotice('');
+    setStage('live');
+    window.scrollTo(0, 0);
+    startCamera();
+    const loading = next.load().catch(() => [] as Question[]);
+    await speak(`Hi, I'm Maya, your interviewer. Today we will talk about ${next.name}. Answer by voice or by typing, then press check answer. Take your time.`);
+    const list = await loading;
+    if (mine !== run.current) return;
+    if (!list.length) {
+      setCaption("I couldn't load the questions.");
+      setNotice('Check your connection, then end this interview and try again.');
       return;
     }
+    setQuestions(list);
+    await ask(list, 0);
+  };
 
-    try {
-      // Evaluate answer
-      const evaluation = await apiCall('/ai/evaluate-answer', {
-        method: 'POST',
-        body: JSON.stringify({
-          question: currentQuestion.question,
-          userAnswer,
-          correctAnswer: currentQuestion.correctAnswer,
-          topic: selectedTopic?.name
-        })
-      });
-
-      // Store result
-      const result: InterviewResult = {
-        question: currentQuestion.question,
-        userAnswer,
-        correctAnswer: currentQuestion.correctAnswer,
-        isCorrect: evaluation.isCorrect
-      };
-      setInterviewResults([...interviewResults, result]);
-
-      // Provide feedback
-      if (evaluation.isCorrect) {
-        speakText('Correct! Well done. That is an excellent answer.');
-
-        // Move to next question after 3 seconds
-        setTimeout(() => {
-          if (currentQuestionIndex + 1 < questions.length) {
-            const nextQuestion = questions[currentQuestionIndex + 1];
-            setCurrentQuestion(nextQuestion);
-            setCurrentQuestionIndex(currentQuestionIndex + 1);
-            setUserAnswer('');
-            setTimeout(() => speakText(nextQuestion.question), 500);
-          } else {
-            endInterview();
-          }
-        }, 3000);
-      } else {
-        // For incorrect answers, provide the correct answer
-        speakText(`I'm sorry, that's incorrect. The correct answer is: ${currentQuestion.correctAnswer}`);
-
-        // Move to next question after 5 seconds (longer time to hear the correct answer)
-        setTimeout(() => {
-          if (currentQuestionIndex + 1 < questions.length) {
-            const nextQuestion = questions[currentQuestionIndex + 1];
-            setCurrentQuestion(nextQuestion);
-            setCurrentQuestionIndex(currentQuestionIndex + 1);
-            setUserAnswer('');
-            setTimeout(() => speakText(nextQuestion.question), 500);
-          } else {
-            endInterview();
-          }
-        }, 5000);
+  const listen = () => {
+    const Recognition = recognitionClass();
+    if (!Recognition) { setNotice('This browser cannot take dictation. Use Chrome or Edge, or type your answer.'); return; }
+    speaker.current?.stop();
+    setSpeaking(false);
+    setNotice('');
+    const rec = new Recognition();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    const before = answer.trim();
+    let heard = '';
+    rec.onresult = (event: any) => {
+      let pending = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const piece = event.results[i][0].transcript.trim();
+        if (event.results[i].isFinal) heard += `${piece} `;
+        else pending += piece;
       }
-    } catch (err) {
-      console.error('Error evaluating answer:', err);
+      setAnswer(`${before} ${heard}`.trim());
+      setInterim(pending);
+    };
+    rec.onerror = (event: any) => { if (event.error !== 'aborted') setNotice(MIC_ERRORS[event.error] ?? 'Dictation stopped. Try again or type your answer.'); };
+    rec.onend = () => { setListening(false); setInterim(''); };
+    recognition.current = rec;
+    rec.start();
+    setListening(true);
+  };
+
+  const check = async () => {
+    const question = questions[index];
+    if (!question || !answer.trim() || !session) return;
+    const mine = run.current;
+    stopListening();
+    speaker.current?.stop();
+    setChecking(true);
+    setNotice('');
+    try {
+      let verdict: Feedback;
+      if (session.kind === 'dsa') {
+        const e = await apiCall('/ai/evaluate-answer', {
+          method: 'POST',
+          body: JSON.stringify({ question: question.question, userAnswer: answer, correctAnswer: question.correctAnswer, topic: session.name }),
+        });
+        verdict = { passed: e.isCorrect, note: e.feedback };
+      } else {
+        const found = keyTerms(answer, question.correctAnswer);
+        verdict = {
+          passed: found.passed,
+          note: `${found.hit.length ? `You mentioned: ${found.hit.join(', ')}.` : 'None of the key terms came up.'}${found.missed.length ? ` Worth adding: ${found.missed.join(', ')}.` : ''}`,
+        };
+      }
+      if (mine !== run.current) return;
+      setFeedback(verdict);
+      setResults((r) => [...r, { ...verdict, question: question.question, answer, model: question.correctAnswer }]);
+      setChecking(false);
+      await speak(verdict.passed
+        ? 'Good answer. You covered the main points.'
+        : `Not quite there yet. Here is a model answer. ${question.correctAnswer}`);
+    } catch {
+      setNotice("Your answer couldn't be checked. Press check answer to try again.");
+    } finally {
+      setChecking(false);
     }
   };
 
-  // End interview
-  const endInterview = async () => {
-    stopCamera();
-    speakText('Interview completed! Here are the results.');
+  const advance = async () => {
+    const current = questions[index];
+    if (!feedback && current) {
+      setResults((r) => [...r, { passed: false, note: '', question: current.question, answer: 'Skipped', model: current.correctAnswer }]);
+    }
+    if (index + 1 < questions.length) return ask(questions, index + 1);
+    leave();
     setStage('results');
+    window.scrollTo(0, 0);
+    await speak('That is the end of the interview. Well done for finishing. Your results are on the screen.');
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    router.push('/');
+  const end = () => {
+    leave();
+    setStage(results.length ? 'results' : 'setup');
+    setCaption('Pick a topic whenever you are ready.');
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center">
-        <div className="text-white text-lg">Loading...</div>
-      </div>
-    );
-  }
+  const testMicrophone = async () => {
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(media);
+      const parts: Blob[] = [];
+      recorder.ondataavailable = (e) => parts.push(e.data);
+      recorder.onstop = () => {
+        media.getTracks().forEach((t) => t.stop());
+        new Audio(URL.createObjectURL(new Blob(parts, { type: recorder.mimeType }))).play();
+        setMicTest('Playing your recording back now.');
+      };
+      recorder.start();
+      setMicTest('Recording for 3 seconds. Say something.');
+      setTimeout(() => recorder.stop(), 3000);
+    } catch {
+      setMicTest("The microphone couldn't be opened. Allow access from the address bar.");
+    }
+  };
+
+  if (!topics) return <Loading label="Preparing the interview room…" />;
+
+  const mood = speaking ? 'speaking' : listening ? 'listening' : 'idle';
+  const passed = results.filter((r) => r.passed).length;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-      {/* Header */}
-      <header className="border-b border-slate-700 bg-slate-900/50 backdrop-blur-sm sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="/dashboard" className="flex items-center gap-2 hover:opacity-80 transition">
-            <ArrowLeft className="w-5 h-5 text-cyan-400" />
-            <span className="text-slate-300">Back to Dashboard</span>
-          </Link>
-          <button
-            onClick={handleLogout}
-            className="px-4 py-2 text-red-400 hover:text-red-300 flex items-center gap-2 transition"
-          >
-            <LogOut className="w-4 h-4" /> Logout
-          </button>
-        </div>
-      </header>
-
-      <div className="max-w-6xl mx-auto px-6 py-12">
-        {/* Topic Selection */}
-        {stage === 'topic-selection' && (
-          <div>
-            <div className="mb-12">
-              <h1 className="text-4xl font-bold text-white mb-2">Mock Interview</h1>
-              <p className="text-slate-400">Select a topic to start your interview</p>
-            </div>
-
-            {/* Device Test Section */}
-            <div className="bg-gradient-to-br from-purple-900/40 to-slate-900/40 border border-purple-700/50 rounded-lg p-8 mb-12">
-              <h2 className="text-2xl font-bold text-white mb-6">Test Your Devices</h2>
-              <p className="text-slate-300 mb-6">Before starting, test your microphone and speaker to ensure the interview works smoothly.</p>
-
-              <div className="grid md:grid-cols-2 gap-6">
-                {/* Microphone Test */}
-                <div className="bg-slate-800 border border-slate-700 rounded-lg p-6">
-                  <h3 className="text-lg font-bold text-white mb-3">Test Microphone</h3>
-                  <p className="text-slate-400 text-sm mb-4">Record 3 seconds of your voice and hear it played back.</p>
-                  <button
-                    onClick={testMicrophone}
-                    className="w-full px-4 py-3 bg-cyan-500 hover:bg-cyan-600 text-white rounded-lg transition font-semibold flex items-center justify-center gap-2"
-                  >
-                    <Mic className="w-4 h-4" /> Test Microphone
-                  </button>
-                  {micTestResult && (
-                    <p className={`mt-3 text-sm ${micTestResult.includes('failed') ? 'text-red-400' : 'text-green-400'}`}>
-                      {micTestResult}
-                    </p>
-                  )}
-                </div>
-
-                {/* Speaker Test */}
-                <div className="bg-slate-800 border border-slate-700 rounded-lg p-6">
-                  <h3 className="text-lg font-bold text-white mb-3">Test Speaker</h3>
-                  <p className="text-slate-400 text-sm mb-4">Listen to the AI interviewer's voice to ensure it's clear.</p>
-                  <button
-                    onClick={testSpeaker}
-                    className="w-full px-4 py-3 bg-purple-500 hover:bg-purple-600 text-white rounded-lg transition font-semibold flex items-center justify-center gap-2"
-                  >
-                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                      <path d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM14.657 2.172a1 1 0 011.414 0A6.972 6.972 0 0118 10a6.972 6.972 0 01-1.929 4.828 1 1 0 01-1.414-1.414A4.972 4.972 0 0016 10c0-1.713-.67-3.26-1.757-4.414a1 1 0 010-1.414z" />
-                      <path d="M12.586 4.172a1 1 0 011.414 0A9.956 9.956 0 0120 10a9.956 9.956 0 01-5.914 7.828 1 1 0 01-1.414-1.414A7.956 7.956 0 0018 10a7.956 7.956 0 00-4.914-7.172 1 1 0 010-1.414z" />
-                    </svg>
-                    Test Speaker
-                  </button>
-                  {speakerTestResult && (
-                    <p className="mt-3 text-sm text-blue-400">{speakerTestResult}</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-6">
-              {topics.map((topic) => (
-                <div
-                  key={topic.id}
-                  onClick={() => startInterview(topic)}
-                  className="bg-slate-800 border border-slate-700 rounded-lg p-6 hover:border-cyan-400 hover:shadow-lg hover:shadow-cyan-400/20 transition cursor-pointer"
-                >
-                  <h3 className="text-2xl font-bold text-white mb-2">{topic.name}</h3>
-                  <p className="text-slate-400 mb-4">Module {topic.module}</p>
-                  <button className="flex items-center gap-2 text-cyan-400 hover:text-cyan-300 transition">
-                    Start Interview <ArrowLeft className="w-4 h-4 rotate-180" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Interview */}
-        {stage === 'interview' && selectedTopic && (
-          <div>
-            <div className="grid md:grid-cols-2 gap-8 mb-8">
-              {/* Video Feed */}
+    <>
+      <Header />
+      <main className="shell py-8">
+        {stage === 'setup' && (
+          <>
+            <section className="stage grid items-center gap-6 p-6 md:grid-cols-[14rem_1fr] md:p-8">
+              <div className="mx-auto w-52"><Tutor mood={mood} /></div>
               <div>
-                <div className="bg-black rounded-lg overflow-hidden mb-4 h-96">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="flex gap-4">
-                  <button
-                    onClick={() => {
-                      if (cameraActive) stopCamera();
-                      else startCamera();
-                    }}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg transition ${
-                      cameraActive
-                        ? 'bg-red-500 hover:bg-red-600 text-white'
-                        : 'bg-cyan-500 hover:bg-cyan-600 text-white'
-                    }`}
-                  >
-                    {cameraActive ? (
-                      <>
-                        <VideoOff className="w-4 h-4" /> Stop Camera
-                      </>
-                    ) : (
-                      <>
-                        <Video className="w-4 h-4" /> Start Camera
-                      </>
-                    )}
+                <h1 className="display mb-3">Interview with Maya</h1>
+                <p className="mb-5 max-w-xl text-muted" aria-live="polite">{caption}</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="button" className="btn btn-primary" onClick={() => speak('Hello, I am Maya. This is how I will sound during your interview. If you can hear me clearly, you are ready to begin.')}>
+                    <Volume2 size={17} />Test my voice
                   </button>
-                  <button
-                    onClick={startListening}
-                    disabled={isListening}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg transition ${
-                      isListening
-                        ? 'bg-purple-500 text-white'
-                        : 'bg-cyan-500 hover:bg-cyan-600 text-white'
-                    }`}
-                  >
-                    {isListening ? (
-                      <>
-                        <Mic className="w-4 h-4 animate-pulse" /> Listening...
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="w-4 h-4" /> Start Speaking
-                      </>
-                    )}
-                  </button>
+                  <button type="button" className="btn" onClick={testMicrophone}><Mic size={17} />Test your microphone</button>
                 </div>
+                {micTest && <p className="mt-3 text-sm text-accent" role="status">{micTest}</p>}
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <label className="text-sm text-muted">Voice
+                    <select className="field mt-1 !min-h-10 !w-64 max-w-full" value={voice} onChange={(e) => setVoice(e.target.value)}>
+                      {voices.length ? voices.map((v) => <option key={v} value={v} className="text-black">{v}</option>) : <option value="">Device default</option>}
+                    </select>
+                  </label>
+                  <label className="text-sm text-muted">Speed
+                    <select className="field mt-1 !min-h-10 !w-36" value={rate} onChange={(e) => setRate(Number(e.target.value))}>
+                      <option value={0.82} className="text-black">Slower</option>
+                      <option value={0.95} className="text-black">Normal</option>
+                      <option value={1.1} className="text-black">Faster</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="mt-3 text-xs text-muted">Still quiet on Windows? In Sound settings, set Communications to “Do nothing”, so other sounds aren’t lowered when the microphone opens.</p>
               </div>
+            </section>
 
-              {/* Question & Answer */}
+            <div className="mt-10 mb-5 flex flex-wrap items-center justify-between gap-4">
+              <h2 className="title">Choose a topic</h2>
+              <div className="switch" role="group" aria-label="Interview track">
+                <button type="button" aria-pressed={track === 'dsa'} onClick={() => setTrack('dsa')}>Algorithms</button>
+                <button type="button" aria-pressed={track === 'fullstack'} onClick={() => setTrack('fullstack')}>Full stack</button>
+              </div>
+            </div>
+            {notice && <p className="mb-4 text-bad" role="alert">{notice}</p>}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {track === 'dsa'
+                ? topics.map((t) => (
+                  <button type="button" key={t.id} className="panel !p-5" onClick={() => start({ name: t.name, kind: 'dsa', load: () => apiCall(`/dsa/interview-questions/${t.id}`) })}>
+                    <span className="block font-display text-xl">{t.name}</span>
+                    <span className="text-sm font-semibold text-accent">Start interview</span>
+                  </button>
+                ))
+                : FULL_STACK.map((s) => (
+                  <button type="button" key={s.id} className="panel !p-5" onClick={() => start({ name: s.name, kind: 'fullstack', load: async () => fullStackQuestions(s.techs) })}>
+                    <span className="block font-display text-xl">{s.name}</span>
+                    <span className="mb-2 block text-sm text-muted">{s.about}</span>
+                    <span className="text-sm font-semibold text-accent">Start interview</span>
+                  </button>
+                ))}
+            </div>
+          </>
+        )}
+
+        {stage === 'live' && session && (
+          <>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h1 className="title">{session.name}</h1>
+              <div className="flex items-center gap-4">
+                <span className="text-sm text-muted tabular-nums">{index < 0 ? 'Introduction' : `Question ${index + 1} of ${questions.length}`}</span>
+                <button type="button" className="btn" onClick={end}><X size={16} />End interview</button>
+              </div>
+            </div>
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+              <section className="stage flex flex-col items-center p-5">
+                <div className="relative w-full max-w-xs">
+                  <Tutor mood={mood} />
+                </div>
+                <p className="mt-3 max-h-32 overflow-y-auto text-center text-sm" aria-live="off">{caption}</p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {speaking
+                    ? <button type="button" className="chip" onClick={() => speaker.current?.stop()}>Skip talking</button>
+                    : index >= 0 && <button type="button" className="chip" onClick={() => speak(questions[index].question)}>Repeat question</button>}
+                </div>
+                <div className="mt-4 flex w-full items-center gap-3 border-t border-line pt-4">
+                  <video ref={attachVideo} autoPlay playsInline muted className={`h-24 w-32 flex-none -scale-x-100 rounded-xl bg-black object-cover ${camera ? '' : 'opacity-30'}`} />
+                  <button type="button" className="chip inline-flex items-center gap-1.5" onClick={() => (camera ? stopCamera() : startCamera())}>
+                    {camera ? <><VideoOff size={14} />Turn camera off</> : <><Video size={14} />Turn camera on</>}
+                  </button>
+                </div>
+              </section>
+
+              <section className="panel flex flex-col">
+                {index < 0 ? (
+                  <p className="m-auto text-muted">{notice || 'Maya is introducing the interview.'}</p>
+                ) : (
+                  <>
+                    <h2 className="mb-5 text-2xl">{questions[index].question}</h2>
+                    <label className="flex flex-1 flex-col text-sm text-muted">Your answer
+                      <textarea className="field mt-1 min-h-44 flex-1 !py-3 text-base text-ink" value={answer} readOnly={Boolean(feedback) || listening}
+                        onChange={(e) => setAnswer(e.target.value)} placeholder="Press the microphone and speak, or type here." />
+                    </label>
+                    {listening && <p className="mt-2 text-sm text-good" role="status">Listening… {interim}</p>}
+                    {notice && <p className="mt-2 text-sm text-bad" role="alert">{notice}</p>}
+                    {feedback ? (
+                      <div className="mt-4" role="status">
+                        <p className={`font-bold ${feedback.passed ? 'text-good' : 'text-bad'}`}>{feedback.passed ? 'Covered well' : 'Needs more'}</p>
+                        <p className="text-sm text-muted">{feedback.note}</p>
+                        {!feedback.passed && <p className="mt-2 max-h-36 overflow-y-auto rounded-xl bg-page p-3 text-sm"><strong>Model answer: </strong>{questions[index].correctAnswer}</p>}
+                        <button type="button" className="btn btn-primary mt-4" onClick={advance}>{index + 1 < questions.length ? 'Next question' : 'See results'}</button>
+                      </div>
+                    ) : (
+                      <div className="mt-4 flex flex-wrap gap-3">
+                        {listening
+                          ? <button type="button" className="btn" onClick={() => { recognition.current?.stop(); }}><Square size={15} />Stop recording</button>
+                          : <button type="button" className="btn" onClick={listen}><Mic size={17} />Speak answer</button>}
+                        <button type="button" className="btn btn-primary" onClick={check} disabled={checking || !answer.trim()}>{checking ? 'Checking…' : 'Check answer'}</button>
+                        <button type="button" className="btn" onClick={advance} disabled={checking}>Skip question</button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+
+        {stage === 'results' && session && (
+          <>
+            <section className="stage mb-6 flex flex-wrap items-center gap-6 p-6">
+              <div className="w-32"><Tutor mood={mood} /></div>
               <div>
-                <div className="bg-slate-800 border border-slate-700 rounded-lg p-6">
-                  <p className="text-slate-400 text-sm mb-2">
-                    Question {currentQuestionIndex + 1} of {questions.length}
-                  </p>
-                  <h3 className="text-2xl font-bold text-white mb-6">
-                    {currentQuestion?.question}
-                  </h3>
-
-                  <div className="mb-6">
-                    <label className="text-slate-300 text-sm mb-2 block">Your Answer</label>
-                    <textarea
-                      value={userAnswer}
-                      onChange={(e) => setUserAnswer(e.target.value)}
-                      placeholder="Speak your answer or type here..."
-                      className="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-                      rows={4}
-                    />
-                  </div>
-
-                  {transcript && (
-                    <div className="mb-4 p-3 bg-blue-900/30 border border-blue-700 rounded">
-                      <p className="text-blue-300 text-sm">Interim: {transcript}</p>
-                    </div>
-                  )}
-
-                  {isListening && (
-                    <div className="mb-4 p-4 bg-purple-900/40 border border-purple-600 rounded animate-pulse">
-                      <p className="text-purple-300 text-center font-semibold">🎤 Listening... Speak your answer</p>
-                    </div>
-                  )}
-
-                  <div className="flex gap-3">
-                    <button
-                      onClick={submitAnswer}
-                      disabled={isSpeaking || !userAnswer.trim()}
-                      className="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-cyan-500 hover:bg-cyan-600 text-white rounded-lg transition font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <Send className="w-4 h-4" /> Submit Answer
-                    </button>
-
-                    {isListening && (
-                      <button
-                        onClick={() => {
-                          if (recognitionRef.current) {
-                            recognitionRef.current.stop();
-                            setIsListening(false);
-                          }
-                        }}
-                        className="px-6 py-3 bg-red-500 hover:bg-red-600 text-white rounded-lg transition font-semibold"
-                      >
-                        Stop
-                      </button>
-                    )}
-                  </div>
-                </div>
+                <h1 className="title">{session.name}: {passed} of {results.length} covered well</h1>
+                <p className="text-muted">Scores compare the words you used with a model answer, so read the model answers too.</p>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Results */}
-        {stage === 'results' && (
-          <div>
-            <div className="mb-8">
-              <h1 className="text-4xl font-bold text-white mb-2">Interview Results</h1>
-              <p className="text-slate-400">Review your answers and correct solutions</p>
-            </div>
-
-            <div className="space-y-6">
-              {interviewResults.map((result, idx) => (
-                <div
-                  key={idx}
-                  className={`border rounded-lg p-6 ${
-                    result.isCorrect
-                      ? 'bg-green-900/30 border-green-700'
-                      : 'bg-red-900/30 border-red-700'
-                  }`}
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <h3 className="text-xl font-bold text-white flex-1">
-                      Question {idx + 1}: {result.question}
-                    </h3>
-                    <span
-                      className={`px-3 py-1 rounded text-sm font-semibold ${
-                        result.isCorrect
-                          ? 'bg-green-900 text-green-200'
-                          : 'bg-red-900 text-red-200'
-                      }`}
-                    >
-                      {result.isCorrect ? '✓ Correct' : '✗ Incorrect'}
-                    </span>
+            </section>
+            <ol className="space-y-4">
+              {results.map((r, i) => (
+                <li key={i} className="panel">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <h2 className="text-xl">{r.question}</h2>
+                    <span className={`text-sm font-bold ${r.passed ? 'text-good' : 'text-bad'}`}>{r.passed ? 'Covered well' : 'Needs more'}</span>
                   </div>
-
-                  <div className="mb-4">
-                    <p className="text-slate-300 text-sm mb-2">Your Answer:</p>
-                    <p className="text-slate-200 bg-slate-900/50 p-3 rounded">
-                      {result.userAnswer}
-                    </p>
-                  </div>
-
-                  {!result.isCorrect && (
-                    <div>
-                      <p className="text-slate-300 text-sm mb-2">Correct Answer:</p>
-                      <p className="text-green-200 bg-slate-900/50 p-3 rounded">
-                        {result.correctAnswer}
-                      </p>
-                    </div>
-                  )}
-                </div>
+                  <p className="mt-3 text-sm text-muted">You said</p>
+                  <p>{r.answer}</p>
+                  <p className="mt-3 text-sm text-muted">Model answer</p>
+                  <p>{r.model}</p>
+                </li>
               ))}
-            </div>
-
-            <div className="mt-8 flex gap-4">
-              <Link
-                href="/dashboard"
-                className="flex-1 px-6 py-3 bg-cyan-500 hover:bg-cyan-600 text-white rounded-lg transition font-semibold text-center"
-              >
-                Back to Dashboard
-              </Link>
-              <button
-                onClick={() => {
-                  setStage('topic-selection');
-                  setSelectedTopic(null);
-                  setInterviewResults([]);
-                  setCurrentQuestionIndex(0);
-                  setBotIntroduced(false);
-                }}
-                className="flex-1 px-6 py-3 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition font-semibold"
-              >
-                Take Another Interview
-              </button>
-            </div>
-          </div>
+            </ol>
+            <button type="button" className="btn btn-primary mt-6" onClick={() => { leave(); setStage('setup'); setCaption('Pick a topic whenever you are ready.'); }}>Start another interview</button>
+          </>
         )}
-      </div>
-    </div>
+      </main>
+    </>
   );
 }

@@ -8,7 +8,7 @@ export function AuthFrame({ title, lede, children }: { title: string; lede: stri
         <div className="mb-10 text-center"><Brand /></div>
         <div className="panel !p-8">
           <h1 className="text-3xl mb-2">{title}</h1>
-          <p className="mb-7 text-mist">{lede}</p>
+          <p className="mb-7 text-muted">{lede}</p>
           {children}
         </div>
       </div>

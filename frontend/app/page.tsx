@@ -7,9 +7,9 @@ import { Stage } from '@/components/Stage';
 import { binarySearch } from '@/lib/viz/scenes';
 
 const PATHS: [string, string, string, string][] = [
-  ['Data structures and algorithms', 'Eighteen topics, from Big O to bit manipulation. Each one runs step by step, with code in Java, Python and C++.', '/signup?path=dsa', 'Start with algorithms'],
+  ['Data structures and algorithms', 'Eighteen topics, from Big O to bit manipulation. Each one runs step by step in 3D, with code in Java, Python and C++.', '/signup?path=dsa', 'Start with algorithms'],
   ['Full-stack development', 'MongoDB, Express, Node.js, React and Angular in twenty-five modules, with concept maps, examples and interview questions.', '/signup?path=fullstack', 'Start with full stack'],
-  ['Mock interviews', 'Pick a topic and answer by voice or text with your camera on, then compare your answers with model ones.', '/signup', 'Practise an interview'],
+  ['Mock interviews', 'Maya, your tutor, asks algorithm or full-stack questions aloud. Answer by voice or text, then compare with a model answer.', '/signup', 'Practise an interview'],
 ];
 
 export default function Home() {
@@ -18,9 +18,9 @@ export default function Home() {
     <>
       <header className="shell flex items-center justify-between py-5">
         <Brand />
-        <nav className="flex items-center gap-5">
-          <Link href="/login" className="text-mist hover:text-brass">Log in</Link>
-          <Link href="/signup" className="btn">Create account</Link>
+        <nav className="flex items-center gap-3 sm:gap-5">
+          <Link href="/login" className="whitespace-nowrap text-muted hover:text-accent">Log in</Link>
+          <Link href="/signup" className="btn !px-3 sm:!px-5">Create account</Link>
         </nav>
       </header>
       <main className="shell">
@@ -28,21 +28,21 @@ export default function Home() {
           <div>
             <h1 className="display mb-6">Watch the algorithm think.</h1>
             <p className="lede mb-8">DevMentor teaches data structures and full-stack development by running them in front of you, one step at a time.</p>
-            <Link href="/signup" className="btn btn-brass">Start learning free</Link>
+            <Link href="/signup" className="btn btn-primary">Start learning free</Link>
           </div>
           <Stage frames={frames} label="Binary search for 77" loop compact />
         </section>
-        <section className="border-t border-rule py-6">
+        <section className="border-t border-line py-6">
           {PATHS.map(([name, body, href, action]) => (
-            <div key={name} className="grid items-center gap-x-10 gap-y-4 border-b border-rule py-10 md:grid-cols-[18rem_1fr_auto]">
+            <div key={name} className="grid items-center gap-x-10 gap-y-4 border-b border-line py-10 md:grid-cols-[18rem_1fr_auto]">
               <h2 className="title">{name}</h2>
-              <p className="text-mist">{body}</p>
+              <p className="text-muted">{body}</p>
               <Link href={href} className="btn">{action}</Link>
             </div>
           ))}
         </section>
       </main>
-      <footer className="shell py-10 text-sm text-mist">DevMentor AI</footer>
+      <footer className="shell py-10 text-sm text-muted">DevMentor AI</footer>
     </>
   );
 }
