@@ -4,7 +4,14 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { signup } from '@/lib/api';
-import { Brain } from 'lucide-react';
+import { AuthFrame } from '@/components/AuthFrame';
+
+const FIELDS = [
+  ['name', 'Full name', 'text', 'name'],
+  ['email', 'Email', 'email', 'email'],
+  ['password', 'Password (at least 6 characters)', 'password', 'new-password'],
+  ['confirmPassword', 'Confirm password', 'password', 'new-password'],
+] as const;
 
 export default function SignupPage() {
   const router = useRouter();
@@ -18,7 +25,12 @@ export default function SignupPage() {
     confirmPassword: '',
   });
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  // Preselect the path chosen on the home page (?path=...).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('path') === 'fullstack') setLearningPath('mern');
+  }, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
@@ -44,118 +56,38 @@ export default function SignupPage() {
     setLoading(true);
     try {
       const result = await signup(formData.name, formData.email, formData.password, learningPath);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('token', result.token);
-        localStorage.setItem('user', JSON.stringify(result.user));
-      }
+      localStorage.setItem('token', result.token);
+      localStorage.setItem('user', JSON.stringify(result.user));
       router.push('/dashboard');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The account was not created. Try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <Link href="/" className="flex items-center justify-center gap-2 mb-6">
-            <Brain className="w-8 h-8 text-cyan-400" />
-            <span className="text-2xl font-bold text-white">DevMentor AI</span>
-          </Link>
-          <h1 className="text-2xl font-bold text-white mb-2">Create Account</h1>
-          <p className="text-slate-400">Start learning with AI-powered tutoring</p>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="p-4 bg-red-500/20 border border-red-500 rounded-lg text-red-300 text-sm">
-              {error}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-sm font-medium text-slate-200 mb-2">Full Name</label>
-            <input
-              type="text"
-              name="name"
-              value={formData.name}
-              onChange={handleChange}
-              placeholder="John Doe"
-              className="w-full px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-200 mb-2">Email</label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              placeholder="john@example.com"
-              className="w-full px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-200 mb-2">Password</label>
-            <input
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              placeholder="••••••••"
-              className="w-full px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-200 mb-2">Confirm Password</label>
-            <input
-              type="password"
-              name="confirmPassword"
-              value={formData.confirmPassword}
-              onChange={handleChange}
-              placeholder="••••••••"
-              className="w-full px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-200 mb-2">Learning Path</label>
-            <select
-              value={learningPath}
-              onChange={(e) => setLearningPath(e.target.value)}
-              className="w-full px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white focus:border-cyan-400 focus:outline-none transition"
-            >
-              <option value="dsa">Data Structures & Algorithms</option>
-              <option value="mern">MERN Stack</option>
-              <option value="mean">MEAN Stack</option>
-              <option value="both">Both DSA & Full-Stack</option>
-            </select>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2 bg-cyan-500 hover:bg-cyan-600 disabled:bg-slate-600 text-white font-semibold rounded-lg transition"
-          >
-            {loading ? 'Creating Account...' : 'Create Account'}
-          </button>
-        </form>
-
-        {/* Login Link */}
-        <p className="text-center text-slate-400 mt-6">
-          Already have an account?{' '}
-          <Link href="/login" className="text-cyan-400 hover:text-cyan-300 font-semibold">
-            Sign In
-          </Link>
-        </p>
-      </div>
-    </div>
+    <AuthFrame title="Create your account" lede="Free, and your progress is saved as you go.">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && <p role="alert" className="text-garnet">{error}</p>}
+        {FIELDS.map(([key, label, type, autoComplete]) => (
+          <label key={key} className="block">
+            <span className="mb-2 block text-sm text-mist">{label}</span>
+            <input className="field" type={type} name={key} autoComplete={autoComplete} value={formData[key]} onChange={handleChange} />
+          </label>
+        ))}
+        <label className="block">
+          <span className="mb-2 block text-sm text-mist">Learning path</span>
+          <select className="field" value={learningPath} onChange={(e) => setLearningPath(e.target.value)}>
+            <option value="dsa">Data structures and algorithms</option>
+            <option value="mern">MERN stack</option>
+            <option value="mean">MEAN stack</option>
+            <option value="both">Algorithms and full stack</option>
+          </select>
+        </label>
+        <button type="submit" disabled={loading} className="btn btn-brass w-full">{loading ? 'Creating account…' : 'Create account'}</button>
+      </form>
+      <p className="mt-6 text-mist">Already have an account? <Link href="/login" className="text-brass underline underline-offset-4">Log in</Link></p>
+    </AuthFrame>
   );
 }
