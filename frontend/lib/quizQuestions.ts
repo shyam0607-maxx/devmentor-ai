@@ -1,9 +1,11 @@
+import { MORE_QUESTIONS } from './quizQuestionsMore';
+
 /* Multiple-choice quiz, written from what the lessons teach. The first choice is the right one; the page shuffles them. */
 export type QuizItem = [question: string, right: string, wrong1: string, wrong2: string, wrong3: string];
 export interface QuizTopic { id: string; name: string; group: 'Algorithms' | 'Full stack'; items: QuizItem[] }
 
-const dsa = (id: string, name: string, items: QuizItem[]): QuizTopic => ({ id, name, group: 'Algorithms', items });
-const stack = (id: string, name: string, items: QuizItem[]): QuizTopic => ({ id, name, group: 'Full stack', items });
+const dsa = (id: string, name: string, items: QuizItem[]): QuizTopic => ({ id, name, group: 'Algorithms', items: [...items, ...MORE_QUESTIONS[id]] });
+const stack = (id: string, name: string, items: QuizItem[]): QuizTopic => ({ id, name, group: 'Full stack', items: [...items, ...MORE_QUESTIONS[id]] });
 
 export const QUIZ_TOPICS: QuizTopic[] = [
   dsa('big-o', 'Big O notation', [

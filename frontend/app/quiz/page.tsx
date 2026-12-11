@@ -16,21 +16,42 @@ const shuffle = <T,>(list: T[]) => {
   return copy;
 };
 
-const deal = (topic: QuizTopic) =>
-  shuffle(topic.items).map(([question, right, ...wrong]) => ({ question, right, choices: shuffle([right, ...wrong]) }));
+const ROUND = 5;
 
-/* Best scores stay in this browser, kept apart for each account. */
-function scoreKey() {
+/* Best scores and seen questions stay in this browser, kept apart for each account. */
+function storageKey(kind: 'quizBest' | 'quizSeen') {
   try {
     const user = JSON.parse(localStorage.getItem('user') ?? '{}');
-    return `quizBest:${user.id ?? user.email ?? 'guest'}`;
+    return `${kind}:${user.id ?? user.email ?? 'guest'}`;
   } catch {
-    return 'quizBest:guest';
+    return `${kind}:guest`;
   }
+}
+/* For each topic, the questions already shown, longest ago first. */
+function readSeen(): Record<string, string[]> {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey('quizSeen')) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+function markSeen(id: string, shown: string[]) {
+  const all = readSeen();
+  all[id] = [...(all[id] ?? []).filter((q) => !shown.includes(q)), ...shown];
+  localStorage.setItem(storageKey('quizSeen'), JSON.stringify(all));
+}
+
+/* Unseen questions come first. Once all have been shown, the ones seen longest ago return. */
+function deal(topic: QuizTopic) {
+  const seen = readSeen()[topic.id] ?? [];
+  return shuffle(topic.items)
+    .sort((a, b) => seen.indexOf(a[0]) - seen.indexOf(b[0]))
+    .slice(0, ROUND)
+    .map(([question, right, ...wrong]) => ({ question, right, choices: shuffle([right, ...wrong]) }));
 }
 function readScores(): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(scoreKey()) ?? '{}');
+    return JSON.parse(localStorage.getItem(storageKey('quizBest')) ?? '{}');
   } catch {
     return {};
   }
@@ -42,6 +63,8 @@ function Quiz({ topic, onFinish, onLeave }: { topic: QuizTopic; onFinish: (score
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(false);
   const [party, setParty] = useState(false);
+
+  useEffect(() => { markSeen(topic.id, questions.map((q) => q.question)); }, [topic.id, questions]);
 
   const score = questions.filter((q, i) => picks[i] === q.right).length;
   const current = questions[index];
@@ -77,7 +100,7 @@ function Quiz({ topic, onFinish, onLeave }: { topic: QuizTopic; onFinish: (score
           ))}
         </ol>
         <div className="mt-6 flex flex-wrap gap-3">
-          <button type="button" className="btn btn-primary" onClick={retry}>Try again</button>
+          <button type="button" className="btn btn-primary" onClick={retry}>Try new questions</button>
           <button type="button" className="btn" onClick={onLeave}>Choose another topic</button>
         </div>
       </>
@@ -138,7 +161,7 @@ export default function QuizPage() {
 
   const finish = (id: string, score: number) => {
     const next = { ...scores, [id]: Math.max(score, scores[id] ?? 0) };
-    localStorage.setItem(scoreKey(), JSON.stringify(next));
+    localStorage.setItem(storageKey('quizBest'), JSON.stringify(next));
     setScores(next);
   };
 
@@ -151,7 +174,7 @@ export default function QuizPage() {
         ) : (
           <>
             <h1 className="display mb-2">Quiz</h1>
-            <p className="lede mb-6">Choose a topic and answer five questions. You see right away whether each answer is correct.</p>
+            <p className="lede mb-6">Choose a topic and answer five questions. Each attempt brings different ones, and you see right away whether each answer is correct straight away.</p>
             <div className="switch mb-5" role="group" aria-label="Quiz track">
               {(['Algorithms', 'Full stack'] as const).map((g) => (
                 <button type="button" key={g} aria-pressed={group === g} onClick={() => setGroup(g)}>{g}</button>
@@ -162,7 +185,7 @@ export default function QuizPage() {
                 <button type="button" key={t.id} className="panel !p-5" onClick={() => setTopic(t)}>
                   <span className="mb-2 block font-display text-xl">{t.name}</span>
                   <span className="text-sm font-semibold text-accent">
-                    {scores[t.id] === undefined ? 'Start quiz' : `Best score ${scores[t.id]} of ${t.items.length}`}
+                    {scores[t.id] === undefined ? 'Start quiz' : `Best score ${scores[t.id]} of ${ROUND}`}
                   </span>
                 </button>
               ))}
