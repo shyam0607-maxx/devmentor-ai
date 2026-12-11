@@ -10,6 +10,7 @@ import { story } from '@/lib/viz/stories';
 import { Celebration } from '@/lib/celebration';
 import { apiCall } from '@/lib/api';
 import { LESSONS } from '@/lib/lessons';
+import { LessonTutor } from '@/components/LessonTutor';
 import { SCENES, queueFrame, stackFrame } from '@/lib/viz/scenes';
 
 interface Topic {
@@ -123,6 +124,8 @@ function Lesson({ slug }: { slug: string }) {
             <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="text-accent">{v}</dd></div>
           ))}
         </dl>
+
+        <LessonTutor name={topic.name} description={topic.description} notes={topic.notes} />
 
         <Lenses label={topic.name} lenses={[
           { name: 'Step by step', frames: frames ?? [], grow: BARS[slug] },

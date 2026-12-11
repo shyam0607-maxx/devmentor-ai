@@ -11,6 +11,7 @@ import { completeModule, useCompletedModules } from '@/lib/progress';
 import { taughtFaqs } from '@/lib/interview';
 import { Code, Notes } from '@/components/Reading';
 import { Lenses } from '@/components/Stage';
+import { LessonTutor } from '@/components/LessonTutor';
 import { story } from '@/lib/viz/stories';
 import { TECHNOLOGIES } from '@/lib/catalog';
 import { conceptMap } from '@/lib/viz/conceptMaps';
@@ -56,6 +57,8 @@ function Module({ techId, moduleId }: { techId: string; moduleId: string }) {
         </p>
         <h1 className="display mt-3 mb-4">{data?.title ?? name ?? 'No such module'}</h1>
         <p className="lede mb-10">{data?.description ?? "The notes for this module haven't been written yet."}</p>
+
+        {data && <LessonTutor name={`${tech?.name}: ${data.title}`} description={data.description} notes={data.notes} />}
 
         <Lenses label={name ?? 'Module'} lenses={[
           { name: 'How it flows', frames: story(`${techId}-${moduleId}`) },
