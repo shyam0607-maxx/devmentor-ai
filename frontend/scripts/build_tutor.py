@@ -45,8 +45,8 @@ def target(name):
     return out
 
 
-# ---------- shape: a woman of about 45 ----------
-AGE = {'young': 0.68, 'old': 0.32}
+# ---------- shape: a young woman of about 30, soft and delicate ----------
+AGE = {'young': 0.92, 'old': 0.08}
 RACE = {'caucasian': 0.55, 'asian': 0.2, 'african': 0.25}
 shape = base.copy()
 for age, a in AGE.items():
@@ -65,8 +65,30 @@ EXPRESSIONS = {
     'blink': expression(('eye-left-closure', 1.0), ('eye-right-closure', 1.0)),
     'smile': expression(('mouth-corner-puller', 1.0)),
 }
-# A faint resting smile.
-shape += 0.22 * EXPRESSIONS['smile']
+
+
+# Feminine, cute proportions: oval face, soft jaw and chin, big bright eyes, a small upturned nose, full lips.
+for name, w in [
+    ('head/head-oval', 0.45), ('head/head-fat-decr', 0.1), ('head/head-scale-horiz-decr', 0.1),
+    ('chin/chin-prominent-decr', 0.4), ('chin/chin-width-decr', 0.45), ('chin/chin-bones-decr', 0.35), ('chin/chin-jaw-drop-decr', 0.2), ('chin/chin-triangle', 0.2),
+    ('forehead/forehead-nubian-decr', 0.5), ('forehead/forehead-temple-decr', 0.3), ('forehead/forehead-scale-vert-decr', 0.25),
+    ('eyebrows/eyebrows-angle-up', 0.35),
+    ('nose/nose-scale-horiz-decr', 0.35), ('nose/nose-width1-decr', 0.35), ('nose/nose-width2-decr', 0.4), ('nose/nose-point-width-decr', 0.4),
+    ('nose/nose-point-up', 0.3), ('nose/nose-scale-vert-decr', 0.25), ('nose/nose-flaring-decr', 0.35), ('nose/nose-nostrils-width-decr', 0.3),
+    ('mouth/mouth-lowerlip-volume-incr', 0.3), ('mouth/mouth-upperlip-volume-incr', 0.25), ('mouth/mouth-cupidsbow-incr', 0.45),
+    ('mouth/mouth-scale-horiz-decr', 0.2), ('mouth/mouth-angles-up', 0.35), 
+    ('neck/neck-scale-horiz-decr', 0.35), ('neck/measure-neck-circ-decr', 0.5),
+]:
+    shape += w * target(name)
+for name, w in [
+    ('cheek/cheek-volume-incr', 0.12), ('cheek/cheek-bones-incr', 0.3), 
+    ('eyes/eye-scale-incr', 0.25), ('eyes/eye-height1-incr', 0.15), ('eyes/eye-height2-incr', 0.12), ('eyes/eye-corner2-up', 0.25),
+    ('eyes/eye-bag-decr', 0.6), ('eyes/eye-eyefold-angle-up', 0.2), ('ears/ear-scale-decr', 0.3),
+]:
+    side, rest_ = name.split('/')
+    shape += w * (target(f'{side}/l-{rest_}') + target(f'{side}/r-{rest_}'))
+# A gentle resting smile.
+shape += 0.3 * EXPRESSIONS['smile']
 
 # ---------- skeleton ----------
 groups = {}
@@ -214,8 +236,8 @@ pieces = [
     Piece('suit', 'clothes/female_elegantsuit01'),
     Piece('hair', f'hair/{HAIR}'),
     Piece('eyes', 'eyes/high-poly'),
-    Piece('brows', 'eyebrows/eyebrow001'),
-    Piece('lashes', 'eyelashes/eyelashes01'),
+    Piece('brows', 'eyebrows/eyebrow006'),
+    Piece('lashes', 'eyelashes/eyelashes03'),
     Piece('teeth', 'teeth/teeth_base'),
     Piece('tongue', 'tongue/tongue01'),
 ]
@@ -367,20 +389,31 @@ def pixels(path, mode='RGBA'):
     return np.asarray(Image.open(ASSETS / path).convert(mode), np.float32) / 255
 
 
-# Warmer, medium complexion.
-skin_tex = pixels('skins/middleage_caucasian_female/middleage_lightskinned_female_diffuse.png', 'RGB')
-skin_tex = skin_tex * [0.9, 0.78, 0.7]
-# Soft rose lipstick, painted where the lip-shaping targets act.
-lips = sum(np.linalg.norm(target(f'mouth/mouth-{part}-volume-incr'), axis=1) for part in ('upperlip', 'lowerlip'))
-lips /= lips.max()
-mask = Image.new('L', (2048, 2048), 0)
-draw = ImageDraw.Draw(mask)
-for g, corners in body_faces:
-    strength = min(lips[i] for i, _ in corners)
-    if strength > 0.2:
-        draw.polygon([(base_uv[t][0] * 2047, (1 - base_uv[t][1]) * 2047) for _, t in corners], fill=int(255 * min(1, strength * 2)))
-paint = np.asarray(mask.filter(ImageFilter.GaussianBlur(3)), np.float32)[..., None] / 255 * 0.6
-skin_tex = skin_tex * (1 - paint) + skin_tex * np.array([1.0, 0.6, 0.66]) * paint
+# Smooth young skin in a warm, glowing tone.
+skin_tex = pixels('skins/young_caucasian_female/young_lightskinned_female_diffuse.png', 'RGB')
+skin_tex = skin_tex * [0.93, 0.8, 0.72]
+# Makeup, painted onto the regions that the matching face targets move.
+def region(names, floor):
+    pull = sum(np.linalg.norm(target(n), axis=1) for n in names)
+    pull = pull / pull.max()
+    layer = Image.new('L', (2048, 2048), 0)
+    draw = ImageDraw.Draw(layer)
+    for _, corners in body_faces:
+        strength = min(pull[i] for i, _ in corners)
+        if strength > floor:
+            draw.polygon([(base_uv[t][0] * 2047, (1 - base_uv[t][1]) * 2047) for _, t in corners], fill=int(255 * min(1, strength * 2)))
+    return layer
+
+
+def paint(layer, blur, colour, amount):
+    global skin_tex
+    a = np.asarray(layer.filter(ImageFilter.GaussianBlur(blur)), np.float32)[..., None] / 255 * amount
+    skin_tex = skin_tex * (1 - a) + skin_tex * np.array(colour) * a
+
+
+paint(region(['mouth/mouth-upperlip-volume-incr', 'mouth/mouth-lowerlip-volume-incr'], 0.2), 3, [1.0, 0.62, 0.66], 0.55)  # rose lips
+paint(region(['cheek/l-cheek-volume-incr', 'cheek/r-cheek-volume-incr'], 0.35), 38, [1.0, 0.8, 0.8], 0.55)  # blush
+paint(region(['eyes/l-eye-eyefold-convex', 'eyes/r-eye-eyefold-convex'], 0.25), 10, [0.9, 0.74, 0.78], 0.5)  # soft eyeshadow
 save(Image.fromarray((skin_tex.clip(0, 1) * 255).astype(np.uint8)), 'skin', 2048, quality=88)
 
 # Tailoring: the pinstripes become a plain sapphire wool, the skirt charcoal navy, the buttons gilt.
@@ -403,13 +436,13 @@ save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_ao.p
 hair = pixels(f'hair/{HAIR}/{HAIR}_diffuse.png')
 tone = hair[..., :3] @ [0.299, 0.587, 0.114]
 tone = tone / tone[hair[..., 3] > 0.5].mean()  # same depth of colour whichever style is used
-hair[..., :3] = np.clip(tone[..., None] * [0.16, 0.105, 0.078], 0, 1)
+hair[..., :3] = np.clip(tone[..., None] * [0.2, 0.125, 0.09], 0, 1)
 save(Image.fromarray((hair * 255).astype(np.uint8), 'RGBA'), 'hair', 1024, quality=92)
 
 for name, path, size in [
     ('eyes', 'eyes/materials/brown_eye.png', 512),
-    ('brows', 'eyebrows/eyebrow001/eyebrow001.png', 512),
-    ('lashes', 'eyelashes/eyelashes01/eyelashes01.png', 512),
+    ('brows', 'eyebrows/eyebrow006/eyebrow006.png', 512),
+    ('lashes', 'eyelashes/eyelashes03/eyelashes03.png', 512),
     ('teeth', 'teeth/teeth_base/teeth.png', 512),
     ('tongue', 'tongue/tongue01/tongue01_diffuse.png', 256),
 ]:

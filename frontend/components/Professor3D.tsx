@@ -196,11 +196,11 @@ function Desk() {
 /* Frames her from the desk to just above her hair, with a slow drift for depth. */
 function Camera({ eye, still }: { eye: number; still: boolean }) {
   const { camera, size } = useThree();
-  const target = useMemo(() => new THREE.Vector3(0.035, eye - 0.205, 0), [eye]);
+  const target = useMemo(() => new THREE.Vector3(0.035, eye - 0.2, 0), [eye]);
   useFrame(({ clock, pointer }) => {
     const tan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
     const aspect = size.width / Math.max(1, size.height);
-    const distance = Math.max(0.375 / tan, 0.39 / tan / aspect);
+    const distance = Math.max(0.37 / tan, 0.38 / tan / aspect);
     const drift = still ? 0 : Math.sin(clock.elapsedTime * 0.23) * 0.05 + pointer.x * 0.07;
     camera.position.set(target.x + Math.sin(drift) * distance, eye - 0.1, Math.cos(drift) * distance);
     camera.lookAt(target);
