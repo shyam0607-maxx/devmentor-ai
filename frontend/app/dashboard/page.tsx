@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { getUserProgress } from '@/lib/api';
 import { Header, Loading } from '@/components/Site';
 import { useCompletedModules } from '@/lib/progress';
+import { TutorHero } from '@/components/TutorHero';
 
 interface Progress {
   dsaProgress: { overallProgress: number };
@@ -58,7 +59,8 @@ export default function Dashboard() {
     <>
       <Header />
       <main className="shell py-14">
-        <h1 className="display mb-10">{name ? `Welcome back, ${name}` : 'Welcome back'}</h1>
+        <h1 className="display mb-8">{name ? `Welcome back, ${name}` : 'Welcome back'}</h1>
+        <TutorHero algorithms={progress.dsaProgress.overallProgress || 0} fullStack={fullStack} />
         <div className="grid gap-6 md:grid-cols-2">
           {[
             ['Algorithms', progress.dsaProgress.overallProgress || 0, 'Eighteen topics, run step by step.', '/dsa', 'Continue algorithms'],

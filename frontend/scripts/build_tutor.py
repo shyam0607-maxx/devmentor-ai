@@ -142,8 +142,8 @@ def pose(extra):
     """World matrix for every bone: the teaching pose, plus `extra` world rotations by bone name."""
     # Where each limb segment should point (x: her left, y: up, z: towards the learner), and its roll.
     aim = {
-        'upperarm_l': ((0.3, -0.93, 0.1), 0), 'lowerarm_l': ((0.5, 0.2, 0.84), -0.9), 'hand_l': ((0.55, 0.45, 0.7), -0.8),
-        'upperarm_r': ((-0.2, -0.97, 0.1), 0), 'lowerarm_r': ((0.62, -0.05, 0.78), 0.5), 'hand_r': ((0.9, -0.05, 0.43), 0.4),
+        'upperarm_r': ((-0.3, -0.93, 0.1), 0), 'lowerarm_r': ((-0.5, 0.2, 0.84), 0.9), 'hand_r': ((-0.55, 0.45, 0.7), 0.8),
+        'upperarm_l': ((0.2, -0.97, 0.1), 0), 'lowerarm_l': ((-0.55, 0.0, 0.83), -0.5), 'hand_l': ((-0.97, 0.12, 0.2), -0.4),
     }
     world = {}
 
@@ -234,9 +234,10 @@ class Piece:
 
 pieces = [
     Piece('suit', 'clothes/female_elegantsuit01'),
+    Piece('top', 'clothes/female_casualsuit01'),
     Piece('hair', f'hair/{HAIR}'),
     Piece('eyes', 'eyes/high-poly'),
-    Piece('brows', 'eyebrows/eyebrow006'),
+    Piece('brows', 'eyebrows/eyebrow003'),
     Piece('lashes', 'eyelashes/eyelashes03'),
     Piece('teeth', 'teeth/teeth_base'),
     Piece('tongue', 'tongue/tongue01'),
@@ -254,12 +255,28 @@ NECK = joint(rig['neck_01']['head']['cube_name'])
 HEAD = joint(rig['head']['head']['cube_name'])
 
 
+hair_wave = None
+
+
+def wavy(points):
+    """Soft waves and extra volume in the lengths below ear level (decimetres)."""
+    global hair_wave
+    if hair_wave is None:
+        x, y, z = points.T
+        length = np.clip((HEAD[1] + 0.4 - y) / 2.0, 0, 1) ** 0.8
+        hair_wave = np.c_[x * 0.07 * length + 0.34 * length * np.sin(y * 3.6 + x * 1.6),
+                          np.zeros_like(y),
+                          0.12 * length * np.cos(y * 2.9 + 1.0 + x * 1.2) + 0.05 * length]
+    return points + hair_wave
+
+
 def frame(delta=0, extra=None):
     body = shape + delta
     matrices = pose(extra or {})
     out = {'skin': skin(body, W, matrices)}
     for p in pieces:
-        out[p.name] = skin(p.fit(body), p.weights(), matrices)
+        fitted = p.fit(body)
+        out[p.name] = skin(wavy(fitted) if p.name == 'hair' else fitted, p.weights(), matrices)
     return out
 
 
@@ -268,7 +285,7 @@ rest = frame()
 morphs = {name: frame(delta=d) for name, d in EXPRESSIONS.items()}
 morphs['headYaw'] = frame(extra={'neck_01': axis_angle((0, 1, 0), YAW)})
 morphs['headPitch'] = frame(extra={'neck_01': axis_angle((1, 0, 0), PITCH)})
-morphs['gesture'] = frame(extra={'lowerarm_l': axis_angle((1, 0, 0), -LIFT)})
+morphs['gesture'] = frame(extra={'lowerarm_r': axis_angle((1, 0, 0), -LIFT)})
 
 
 # ---------- glTF ----------
@@ -302,7 +319,37 @@ def accessor(array, kind, component=5126, bounds=False, target_=34962):
     return len(accessors) - 1
 
 
+# The blazer opens in a V that the material cuts smoothly (see Professor3D.tsx); the shirt shows through it.
+APEX, TOP = joint('joint-pelvis')[1] + 1.6, NECK[1] - 0.1
+
+
+# Where the front of the white top's neckline sits.
+_t = next(p for p in pieces if p.name == 'top')
+_front = rest['top'][(np.abs(rest['top'][:, 0]) < 0.3) & (rest['top'][:, 2] > 0)]
+SHIRT_NECK = float(_front[:, 1].max())
+print('shirt neckline y', SHIRT_NECK, 'neck joint y', NECK[1], 'apex', APEX)
+
+
+def trim(name, faces):
+    """The blazer opens in a deep V at the front; the white top shows beneath. Only the shirt's upper half is kept."""
+    pts = rest[name]
+    keep = []
+    top, apex = TOP, APEX
+    for g, c in faces:
+        centre = pts[[i for i, _ in c]].mean(axis=0)
+        if name == 'skin' and centre[2] > 0 and APEX - 0.4 < centre[1] < SHIRT_NECK + 0.05 and abs(centre[0]) < 2.3:
+            continue  # the white top covers the chest here
+        if name == 'top':
+            # Only the part that shows through the opening of the blazer.
+            open_ = 0.09 + 0.95 * np.clip((centre[1] - apex) / (top - apex), 0, 1) ** 0.9
+            if centre[2] < 0 or centre[1] < apex - 0.4 or abs(centre[0]) > open_ + 0.6:
+                continue
+        keep.append((g, c))
+    return keep
+
+
 def add_mesh(name, faces, uv):
+    faces = trim(name, faces)
     corners, index, order = [], [], {}
     for _, face in faces:
         ids = []
@@ -371,7 +418,18 @@ for t in np.linspace(0, 1, 41):
 pearls = np.array(pearls)
 for _ in range(3):
     pearls[1:-1, 2] = (pearls[:-2, 2] + pearls[1:-1, 2] * 2 + pearls[2:, 2]) / 4
-anchors['pearls'] = np.round(pearls * SCALE, 5).tolist()
+anchors['pearls'] = []  # the AI badge takes the place of a necklace
+anchors['open'] = {'apex': float(APEX * SCALE), 'top': float(TOP * SCALE)}
+posed = pose({})
+wrist_head, wrist_tail = bone_ends('hand_l')
+hand = BONES.index('hand_l')
+wrist = (posed[hand] @ np.append(wrist_head, 1))[:3]
+tip = (posed[hand] @ np.append(wrist_tail, 1))[:3]
+anchors['handL'] = {'pos': (wrist * SCALE).tolist(), 'dir': unit(tip - wrist).tolist()}
+cloth_pts = rest['suit']
+spot = np.array([-1.25, NECK[1] - 1.0])
+near = cloth_pts[np.linalg.norm(cloth_pts[:, :2] - spot, axis=1) < 0.45]
+anchors['badge'] = (np.array([spot[0], spot[1], near[:, 2].max() + 0.03]) * SCALE).tolist() if len(near) else None
 ears = sum(np.linalg.norm(target(f'ears/{s}-ear-lobe-incr'), axis=1) for s in ('l', 'r'))
 lobe = np.flatnonzero(ears > ears.max() * 0.5)
 for side, mask_ in (('lobeL', shape[lobe, 0] > 0), ('lobeR', shape[lobe, 0] < 0)):
@@ -391,7 +449,7 @@ def pixels(path, mode='RGBA'):
 
 # Smooth young skin in a warm, glowing tone.
 skin_tex = pixels('skins/young_caucasian_female/young_lightskinned_female_diffuse.png', 'RGB')
-skin_tex = skin_tex * [0.93, 0.8, 0.72]
+skin_tex = skin_tex * [0.9, 0.73, 0.62]
 # Makeup, painted onto the regions that the matching face targets move.
 def region(names, floor):
     pull = sum(np.linalg.norm(target(n), axis=1) for n in names)
@@ -416,7 +474,7 @@ paint(region(['cheek/l-cheek-volume-incr', 'cheek/r-cheek-volume-incr'], 0.35), 
 paint(region(['eyes/l-eye-eyefold-convex', 'eyes/r-eye-eyefold-convex'], 0.25), 10, [0.9, 0.74, 0.78], 0.5)  # soft eyeshadow
 save(Image.fromarray((skin_tex.clip(0, 1) * 255).astype(np.uint8)), 'skin', 2048, quality=88)
 
-# Tailoring: the pinstripes become a plain sapphire wool, the skirt charcoal navy, the buttons gilt.
+# Tailoring: the pinstripes become a plain midnight-navy wool.
 suit = Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_diffuse.png').convert('RGB')
 rgb = np.asarray(suit, np.float32) / 255
 lum = rgb @ [0.299, 0.587, 0.114]
@@ -424,19 +482,26 @@ sat = rgb.max(axis=2) - rgb.min(axis=2)
 skirt = (np.abs(rgb - rgb[100, 100]).max(axis=2) < 0.09).astype(np.float32)
 skirt = np.asarray(Image.fromarray((skirt * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(7)), np.float32)[..., None] / 255
 weave = np.random.default_rng(7).normal(1, 0.05, lum.shape)[..., None]
-cloth = (np.array([0.125, 0.105, 0.31]) * (1 - skirt) + np.array([0.075, 0.07, 0.15]) * skirt) * weave
-# Only solid round spots are buttons; thin pale threads of the stripe are dropped.
-spots = Image.fromarray((((lum > 0.5) & (sat < 0.12)) * 255).astype(np.uint8))
-button = (np.asarray(spots.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.MaxFilter(7))) > 127)[..., None]
-cloth = np.where(button, np.array([0.86, 0.68, 0.36]) * (0.6 + lum[..., None] * 0.5), cloth)
+cloth = (np.array([0.055, 0.075, 0.2]) * (1 - skirt) + np.array([0.045, 0.05, 0.11]) * skirt) * weave
+# Glowing cyan seams along the edge of every panel of the jacket.
+panel = Image.fromarray((((1 - skirt[..., 0]) > 0.5) * 255).astype(np.uint8))
+edge = np.asarray(panel, np.float32) - np.asarray(panel.filter(ImageFilter.MinFilter(11)), np.float32)
+edge = np.asarray(Image.fromarray(edge.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.6)), np.float32)[..., None] / 255
+glow = edge.clip(0, 1) * np.array([0.1, 0.85, 1.0])
+save(Image.fromarray((glow.clip(0, 1) * 255).astype(np.uint8)), 'suit_glow', 1024, quality=90)
 save(Image.fromarray((cloth.clip(0, 1) * 255).astype(np.uint8)), 'suit', 1024, quality=90)
 save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_normal.png').convert('RGB'), 'suit_normal', 1024, quality=92)
 save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_ao.png').convert('RGB'), 'suit_ao', 1024, quality=85)
 
+# The white top worn under the blazer.
+white = (np.array([0.93, 0.93, 0.95]) * np.random.default_rng(3).normal(1, 0.025, (512, 512, 1))).clip(0, 1)
+Image.fromarray((white * 255).astype(np.uint8)).save(OUT / 'top.webp', 'WEBP', quality=90)
+save(Image.open(ASSETS / 'clothes/female_casualsuit01/female_casualsuit01_normal.png').convert('RGB'), 'top_normal', 512, quality=90)
+
 hair = pixels(f'hair/{HAIR}/{HAIR}_diffuse.png')
 tone = hair[..., :3] @ [0.299, 0.587, 0.114]
 tone = tone / tone[hair[..., 3] > 0.5].mean()  # same depth of colour whichever style is used
-hair[..., :3] = np.clip(tone[..., None] * [0.2, 0.125, 0.09], 0, 1)
+hair[..., :3] = np.clip(tone[..., None] * [0.085, 0.052, 0.042], 0, 1)
 save(Image.fromarray((hair * 255).astype(np.uint8), 'RGBA'), 'hair', 1024, quality=92)
 
 for name, path, size in [

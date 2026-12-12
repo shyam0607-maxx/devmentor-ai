@@ -1,51 +1,24 @@
 'use client';
 
-/* The tutor's classroom, shown at the top of every module: she explains each section while the board follows. */
-import dynamic from 'next/dynamic';
-import { Component, ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useReducedMotion } from 'framer-motion';
+/* The tutor's study, shown at the top of every module: she explains each section while the panel follows. */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
-import { Tutor } from '@/components/Tutor';
+import { TutorStage } from '@/components/TutorStage';
 import { lecture } from '@/lib/lecture';
 import { createSpeaker } from '@/lib/speech';
-
-const Professor3D = dynamic(() => import('./Professor3D'), { ssr: false, loading: () => null });
-
-let webgl: boolean | null = null;
-const canRender3D = () => (webgl ??= Boolean(document.createElement('canvas').getContext('webgl2')));
-const never = () => () => {};
-
-/* If the model can't be downloaded or drawn, the lesson carries on with the drawn tutor. */
-class Fallback extends Component<{ other: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? this.props.other : this.props.children; }
-}
 
 export function LessonTutor({ name, description, notes }: { name: string; description: string; notes: string }) {
   const segments = useMemo(() => lecture(name, description, notes), [name, description, notes]);
   const [index, setIndex] = useState(0);
   const [teaching, setTeaching] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [visible, setVisible] = useState(true);
-  const reduced = useReducedMotion();
-  const solid = useSyncExternalStore(never, canRender3D, () => true);
   const speaker = useRef<ReturnType<typeof createSpeaker>>(null);
   const turn = useRef(0);
-  const room = useRef<HTMLDivElement>(null);
 
   const halt = () => { turn.current++; speaker.current?.stop(); };
   useEffect(() => () => { turn.current++; speaker.current?.stop(); }, []);
 
-  // Stop drawing while she is scrolled out of sight.
-  useEffect(() => {
-    if (!room.current) return;
-    const watch = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
-    watch.observe(room.current);
-    return () => watch.disconnect();
-  }, [hidden]);
-
-  /* Speaks from `start` to the end, moving the board along. */
+  /* Speaks from `start` to the end, moving the panel along. */
   const teach = async (start: number) => {
     halt();
     const mine = turn.current;
@@ -65,26 +38,19 @@ export function LessonTutor({ name, description, notes }: { name: string; descri
     return <button type="button" className="btn mb-5" onClick={() => setHidden(false)}>Show your tutor</button>;
   }
 
-  const drawn = <div className="mx-auto h-full max-w-72 pt-6"><Tutor mood={teaching ? 'speaking' : 'idle'} /></div>;
   const segment = segments[Math.min(index, segments.length - 1)];
   const last = index === segments.length - 1;
+  const bubble = teaching ? `Let’s look at: ${segment.title}` : index === 0 ? 'Hello! I’m your AI Tutor. Let’s learn, practice and grow together!' : `Ready when you are. Next: ${segment.title}`;
 
   return (
-    <section className="stage mb-6" aria-label={`Lesson on ${name} with your tutor`}>
+    <section className="suite mb-6" aria-label={`Lesson on ${name} with your tutor`}>
       <div className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-        <div ref={room} className="relative h-[21rem] sm:h-[27rem]" role="img" aria-label={`Your tutor, ${teaching ? 'explaining the lesson' : 'ready to teach'}`}>
-          {solid ? (
-            <Fallback other={drawn}>
-              <p className="absolute inset-0 grid place-items-center text-muted" aria-hidden="true">Your tutor is arriving…</p>
-              <div className="relative h-full"><Professor3D speaking={teaching} active={visible} still={Boolean(reduced)} /></div>
-            </Fallback>
-          ) : drawn}
-        </div>
+        <TutorStage speaking={teaching} bubble={bubble} className="h-[24rem] sm:h-[29rem] lg:h-auto lg:min-h-[29rem]" label={`Your AI tutor, ${teaching ? 'explaining the lesson' : 'ready to teach'}`} />
         <div className="flex flex-col justify-center gap-4 p-5 sm:p-7">
-          <div className="rounded-2xl border border-gold/50 bg-black/20 p-5 shadow-[inset_0_0_0_4px_rgb(233_201_135/.08)]">
-            <p className="mb-1 text-sm text-gold">Dr. Meera · part {index + 1} of {segments.length}</p>
+          <div className="holo">
+            <p className="mb-1 text-sm text-accent">Dr. Meera · part {index + 1} of {segments.length}</p>
             <h2 className="title mb-3">{segment.title}</h2>
-            <ul className="min-h-28 list-disc space-y-1.5 pl-5 marker:text-gold">
+            <ul className="min-h-24 list-disc space-y-1.5 pl-5 marker:text-accent">
               {segment.points.map((point, i) => <li key={`${index}-${i}`}>{point}</li>)}
             </ul>
           </div>
