@@ -2,18 +2,25 @@
 
 /* The tutor's classroom, shown at the top of every module: she explains each section while the board follows. */
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Component, ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { Tutor } from '@/components/Tutor';
 import { lecture } from '@/lib/lecture';
 import { createSpeaker } from '@/lib/speech';
 
-const Professor3D = dynamic(() => import('./Professor3D'), { ssr: false, loading: () => <p className="grid h-full place-items-center text-muted">Your tutor is arriving…</p> });
+const Professor3D = dynamic(() => import('./Professor3D'), { ssr: false, loading: () => null });
 
 let webgl: boolean | null = null;
 const canRender3D = () => (webgl ??= Boolean(document.createElement('canvas').getContext('webgl2')));
 const never = () => () => {};
+
+/* If the model can't be downloaded or drawn, the lesson carries on with the drawn tutor. */
+class Fallback extends Component<{ other: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.other : this.props.children; }
+}
 
 export function LessonTutor({ name, description, notes }: { name: string; description: string; notes: string }) {
   const segments = useMemo(() => lecture(name, description, notes), [name, description, notes]);
@@ -58,6 +65,7 @@ export function LessonTutor({ name, description, notes }: { name: string; descri
     return <button type="button" className="btn mb-5" onClick={() => setHidden(false)}>Show your tutor</button>;
   }
 
+  const drawn = <div className="mx-auto h-full max-w-72 pt-6"><Tutor mood={teaching ? 'speaking' : 'idle'} /></div>;
   const segment = segments[Math.min(index, segments.length - 1)];
   const last = index === segments.length - 1;
 
@@ -65,9 +73,12 @@ export function LessonTutor({ name, description, notes }: { name: string; descri
     <section className="stage mb-6" aria-label={`Lesson on ${name} with your tutor`}>
       <div className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
         <div ref={room} className="relative h-[21rem] sm:h-[27rem]" role="img" aria-label={`Your tutor, ${teaching ? 'explaining the lesson' : 'ready to teach'}`}>
-          {solid
-            ? <Professor3D speaking={teaching} active={visible} still={Boolean(reduced)} />
-            : <div className="mx-auto h-full max-w-72 pt-6"><Tutor mood={teaching ? 'speaking' : 'idle'} /></div>}
+          {solid ? (
+            <Fallback other={drawn}>
+              <p className="absolute inset-0 grid place-items-center text-muted" aria-hidden="true">Your tutor is arriving…</p>
+              <div className="relative h-full"><Professor3D speaking={teaching} active={visible} still={Boolean(reduced)} /></div>
+            </Fallback>
+          ) : drawn}
         </div>
         <div className="flex flex-col justify-center gap-4 p-5 sm:p-7">
           <div className="rounded-2xl border border-gold/50 bg-black/20 p-5 shadow-[inset_0_0_0_4px_rgb(233_201_135/.08)]">

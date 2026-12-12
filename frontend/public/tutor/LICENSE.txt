@@ -1,0 +1,2 @@
+tutor.glb and the textures in this folder are built from MakeHuman community assets
+(https://www.makehumancommunity.org), released under CC0 1.0. See scripts/build_tutor.py.

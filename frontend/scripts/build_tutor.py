@@ -1,0 +1,422 @@
+"""Builds the lesson tutor (public/tutor/) from MakeHuman's CC0 data.
+
+    python build_tutor.py <mpfb2/src/mpfb/data> <extracted makehuman_system_assets_cc0> <out dir>
+
+Needs numpy and Pillow. Only CC0 data files are read; no MakeHuman code is used.
+"""
+import gzip, json, struct, sys
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+DATA, ASSETS, OUT = (Path(a) for a in sys.argv[1:4])
+OUT.mkdir(parents=True, exist_ok=True)
+HAIR = sys.argv[4] if len(sys.argv) > 4 else 'long01'
+
+
+def read_obj(path):
+    v, vt, faces, group = [], [], [], ''
+    for line in open(path, encoding='utf-8'):
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == 'v':
+            v.append([float(x) for x in p[1:4]])
+        elif p[0] == 'vt':
+            vt.append([float(x) for x in p[1:3]])
+        elif p[0] == 'g':
+            group = p[1] if len(p) > 1 else ''
+        elif p[0] == 'f':
+            corners = [c.split('/') for c in p[1:]]
+            faces.append((group, [(int(c[0]) - 1, int(c[1]) - 1 if len(c) > 1 and c[1] else 0) for c in corners]))
+    return np.array(v), np.array(vt), faces
+
+
+base, base_uv, base_faces = read_obj(DATA / '3dobjs' / 'base.obj')
+
+
+def target(name):
+    out = np.zeros_like(base)
+    with gzip.open(DATA / 'targets' / f'{name}.target.gz', 'rt') as f:
+        for line in f:
+            p = line.split()
+            if len(p) == 4 and not line.startswith('#'):
+                out[int(p[0])] = [float(x) for x in p[1:]]
+    return out
+
+
+# ---------- shape: a woman of about 45 ----------
+AGE = {'young': 0.68, 'old': 0.32}
+RACE = {'caucasian': 0.55, 'asian': 0.2, 'african': 0.25}
+shape = base.copy()
+for age, a in AGE.items():
+    for race, r in RACE.items():
+        shape += a * r * target(f'macrodetails/{race}-female-{age}')
+    shape += a * target(f'macrodetails/universal-female-{age}-averagemuscle-averageweight')
+    shape += a * 0.6 * target(f'macrodetails/proportions/female-{age}-averagemuscle-averageweight-idealproportions')
+
+
+def expression(*units):
+    return sum(w * RACE[race] * target(f'expression/units/{race}/{unit}') for unit, w in units for race in RACE)
+
+
+EXPRESSIONS = {
+    'mouthOpen': expression(('mouth-open', 0.55), ('mouth-parling', 0.2)),
+    'blink': expression(('eye-left-closure', 1.0), ('eye-right-closure', 1.0)),
+    'smile': expression(('mouth-corner-puller', 1.0)),
+}
+# A faint resting smile.
+shape += 0.22 * EXPRESSIONS['smile']
+
+# ---------- skeleton ----------
+groups = {}
+for g, corners in base_faces:
+    groups.setdefault(g, set()).update(i for i, _ in corners)
+joint = lambda name: shape[sorted(groups[name])].mean(axis=0)
+
+rig = json.load(open(DATA / 'rigs' / 'standard' / 'rig.game_engine.json'))
+rig = rig.get('bones', rig)
+weights = json.load(open(DATA / 'rigs' / 'standard' / 'weights.game_engine.json'))['weights']
+BONES = list(rig)
+W = np.zeros((len(base), len(BONES)))
+for b, name in enumerate(BONES):
+    for i, w in weights.get(name, []):
+        W[i, b] = w
+total = W.sum(axis=1, keepdims=True)
+W = np.divide(W, total, out=np.zeros_like(W), where=total > 0)
+
+
+def unit(v):
+    v = np.asarray(v, float)
+    return v / np.linalg.norm(v)
+
+
+def axis_angle(axis, angle):
+    x, y, z = unit(axis)
+    K = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + np.sin(angle) * K + (1 - np.cos(angle)) * K @ K
+
+
+def between(a, b):
+    a, b = unit(a), unit(b)
+    axis = np.cross(a, b)
+    if np.linalg.norm(axis) < 1e-8:
+        return np.eye(3)
+    return axis_angle(axis, np.arccos(np.clip(a @ b, -1, 1)))
+
+
+def about(pivot, R):
+    M = np.eye(4)
+    M[:3, :3] = R
+    M[:3, 3] = pivot - R @ pivot
+    return M
+
+
+def bone_ends(name):
+    return joint(rig[name]['head']['cube_name']), joint(rig[name]['tail']['cube_name'])
+
+
+def pose(extra):
+    """World matrix for every bone: the teaching pose, plus `extra` world rotations by bone name."""
+    # Where each limb segment should point (x: her left, y: up, z: towards the learner), and its roll.
+    aim = {
+        'upperarm_l': ((0.3, -0.93, 0.1), 0), 'lowerarm_l': ((0.5, 0.2, 0.84), -0.9), 'hand_l': ((0.55, 0.45, 0.7), -0.8),
+        'upperarm_r': ((-0.2, -0.97, 0.1), 0), 'lowerarm_r': ((0.62, -0.05, 0.78), 0.5), 'hand_r': ((0.9, -0.05, 0.43), 0.4),
+    }
+    world = {}
+
+    def solve(name):
+        if name in world:
+            return world[name]
+        parent = rig[name].get('parent')
+        P = solve(parent) if parent else np.eye(4)
+        M = P
+        if name in aim or name in extra:
+            head, tail = bone_ends(name)
+            at = (P @ np.append(head, 1))[:3]
+            if name in aim:
+                direction, roll = aim[name]
+                now = P[:3, :3] @ (tail - head)
+                R = axis_angle(direction, roll) @ between(now, direction)
+                M = about(at, R) @ P
+            if name in extra:
+                M = about(at, extra[name]) @ M
+        world[name] = M
+        return M
+
+    return np.array([solve(n) for n in BONES])
+
+
+def skin(points, w, matrices):
+    homo = np.c_[points, np.ones(len(points))]
+    moved = np.einsum('bij,vj->bvi', matrices, homo)[:, :, :3]
+    out = np.einsum('vb,bvi->vi', w, moved)
+    rest = w.sum(axis=1) < 1e-6
+    out[rest] = points[rest]
+    return out
+
+
+# ---------- fitted pieces (clothes, hair, eyes...) ----------
+def read_clo(path):
+    refs, bary, offset, scale, hidden = [], [], [], {}, []
+    mode = None
+    obj = None
+    for line in open(path, encoding='utf-8'):
+        p = line.split()
+        if not p or p[0].startswith('#'):
+            continue
+        if p[0] in ('x_scale', 'y_scale', 'z_scale'):
+            scale['xyz'.index(p[0][0])] = (int(p[1]), int(p[2]), float(p[3]))
+        elif p[0] == 'obj_file':
+            obj = path.parent / p[1]
+        elif p[0] == 'verts':
+            mode = 'verts'
+        elif p[0] == 'delete_verts':
+            mode = 'delete'
+        elif mode == 'verts' and p[0].isdigit():
+            if len(p) == 1:
+                refs.append([int(p[0])] * 3); bary.append([1, 0, 0]); offset.append([0, 0, 0])
+            else:
+                refs.append([int(x) for x in p[:3]]); bary.append([float(x) for x in p[3:6]]); offset.append([float(x) for x in p[6:9]])
+        elif mode == 'delete':
+            i = 0
+            while i < len(p):
+                if not p[i].isdigit():
+                    break
+                if i + 2 < len(p) and p[i + 1] == '-':
+                    hidden.extend(range(int(p[i]), int(p[i + 2]) + 1)); i += 3
+                else:
+                    hidden.append(int(p[i])); i += 1
+    return np.array(refs), np.array(bary), np.array(offset), scale, hidden, obj
+
+
+class Piece:
+    def __init__(self, name, folder, file=None):
+        self.name = name
+        path = ASSETS / folder / (file or f'{folder.split("/")[-1]}.mhclo')
+        self.refs, self.bary, self.offset, self.scale, self.hidden, obj = read_clo(path)
+        _, self.uv, self.faces = read_obj(obj)
+
+    def fit(self, body):
+        k = np.ones(3)
+        for axis, (a, b, d) in self.scale.items():
+            k[axis] = abs(body[a, axis] - body[b, axis]) / d
+        return np.einsum('vc,vci->vi', self.bary, body[self.refs]) + self.offset * k
+
+    def weights(self):
+        w = np.einsum('vc,vcb->vb', self.bary, W[self.refs])
+        w = np.clip(w, 0, None)
+        total = w.sum(axis=1, keepdims=True)
+        return np.divide(w, total, out=np.zeros_like(w), where=total > 0)
+
+
+pieces = [
+    Piece('suit', 'clothes/female_elegantsuit01'),
+    Piece('hair', f'hair/{HAIR}'),
+    Piece('eyes', 'eyes/high-poly'),
+    Piece('brows', 'eyebrows/eyebrow001'),
+    Piece('lashes', 'eyelashes/eyelashes01'),
+    Piece('teeth', 'teeth/teeth_base'),
+    Piece('tongue', 'tongue/tongue01'),
+]
+
+hidden = set(pieces[0].hidden)
+# Skin: the body only (no helper geometry), nothing under the jacket, nothing below the desk.
+waist = joint('joint-pelvis')[1] - 1.0
+body_faces = [(g, c) for g, c in base_faces
+              if g == 'body' and not all(i in hidden for i, _ in c) and max(shape[i, 1] for i, _ in c) > waist]
+
+
+# ---------- frames: rest, plus one per morph ----------
+NECK = joint(rig['neck_01']['head']['cube_name'])
+HEAD = joint(rig['head']['head']['cube_name'])
+
+
+def frame(delta=0, extra=None):
+    body = shape + delta
+    matrices = pose(extra or {})
+    out = {'skin': skin(body, W, matrices)}
+    for p in pieces:
+        out[p.name] = skin(p.fit(body), p.weights(), matrices)
+    return out
+
+
+YAW, PITCH, LIFT = 0.2, 0.12, 0.2
+rest = frame()
+morphs = {name: frame(delta=d) for name, d in EXPRESSIONS.items()}
+morphs['headYaw'] = frame(extra={'neck_01': axis_angle((0, 1, 0), YAW)})
+morphs['headPitch'] = frame(extra={'neck_01': axis_angle((1, 0, 0), PITCH)})
+morphs['gesture'] = frame(extra={'lowerarm_l': axis_angle((1, 0, 0), -LIFT)})
+
+
+# ---------- glTF ----------
+def normals(points, faces):
+    n = np.zeros_like(points)
+    for _, corners in faces:
+        ids = [i for i, _ in corners]
+        for t in range(1, len(ids) - 1):
+            a, b, c = ids[0], ids[t], ids[t + 1]
+            face = np.cross(points[b] - points[a], points[c] - points[a])
+            n[a] += face; n[b] += face; n[c] += face
+    length = np.linalg.norm(n, axis=1, keepdims=True)
+    return np.divide(n, length, out=np.zeros_like(n), where=length > 0)
+
+
+SCALE = 0.1  # decimetres to metres
+blob, views, accessors, meshes, nodes = bytearray(), [], [], [], []
+
+
+def accessor(array, kind, component=5126, bounds=False, target_=34962):
+    data = array.astype({5126: np.float32, 5125: np.uint32}[component]).tobytes()
+    views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(data), 'target': target_})
+    blob.extend(data)
+    while len(blob) % 4:
+        blob.append(0)
+    a = {'bufferView': len(views) - 1, 'componentType': component, 'count': len(array), 'type': kind}
+    if bounds:
+        a['min'] = array.astype(np.float32).min(axis=0).tolist()
+        a['max'] = array.astype(np.float32).max(axis=0).tolist()
+    accessors.append(a)
+    return len(accessors) - 1
+
+
+def add_mesh(name, faces, uv):
+    corners, index, order = [], [], {}
+    for _, face in faces:
+        ids = []
+        for c in face:
+            if c not in order:
+                order[c] = len(corners); corners.append(c)
+            ids.append(order[c])
+        for t in range(1, len(ids) - 1):
+            index += [ids[0], ids[t], ids[t + 1]]
+    vi = np.array([c[0] for c in corners]); ti = np.array([c[1] for c in corners])
+    n0 = normals(rest[name], faces)
+    tex = uv[ti].copy(); tex[:, 1] = 1 - tex[:, 1]
+    primitive = {
+        'attributes': {
+            'POSITION': accessor(rest[name][vi] * SCALE, 'VEC3', bounds=True),
+            'NORMAL': accessor(n0[vi], 'VEC3'),
+            'TEXCOORD_0': accessor(tex, 'VEC2'),
+        },
+        'indices': accessor(np.array(index), 'SCALAR', 5125, target_=34963),
+        'targets': [],
+    }
+    names = []
+    for key, moved in morphs.items():
+        n1 = normals(moved[name], faces)
+        primitive['targets'].append({
+            'POSITION': accessor((moved[name][vi] - rest[name][vi]) * SCALE, 'VEC3', bounds=True),
+            'NORMAL': accessor(n1[vi] - n0[vi], 'VEC3'),
+        })
+        names.append(key)
+    meshes.append({'name': name, 'primitives': [primitive], 'extras': {'targetNames': names}, 'weights': [0] * len(names)})
+    nodes.append({'name': name, 'mesh': len(meshes) - 1})
+
+
+add_mesh('skin', body_faces, base_uv)
+for p in pieces:
+    add_mesh(p.name, p.faces, p.uv)
+
+gltf = {
+    'asset': {'version': '2.0', 'generator': 'build_tutor.py', 'copyright': 'CC0, MakeHuman community assets'},
+    'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
+    'accessors': accessors, 'bufferViews': views, 'buffers': [{'byteLength': len(blob)}],
+}
+js = json.dumps(gltf, separators=(',', ':')).encode()
+js += b' ' * (-len(js) % 4)
+with open(OUT / 'tutor.glb', 'wb') as f:
+    f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)))
+    f.write(struct.pack('<II', len(js), 0x4E4F534A) + js)
+    f.write(struct.pack('<II', len(blob), 0x004E4942) + bytes(blob))
+
+# ---------- where jewellery and glasses go ----------
+eyes = rest['eyes']
+anchors = {'neck': (NECK * SCALE).tolist(), 'head': (HEAD * SCALE).tolist(), 'yaw': YAW, 'pitch': PITCH}
+for side, mask in (('eyeL', eyes[:, 0] > 0), ('eyeR', eyes[:, 0] < 0)):
+    e = eyes[mask]
+    centre = (e.max(axis=0) + e.min(axis=0)) / 2
+    anchors[side] = (np.array([centre[0], centre[1], e[:, 2].max()]) * SCALE).tolist()
+# A string of pearls lying on the chest.
+surface = np.vstack([rest['skin'][sorted({i for _, c in body_faces for i, _ in c})], rest['suit']])
+pearls = []
+for t in np.linspace(0, 1, 41):
+    x = (t - 0.5) * 0.84
+    y = NECK[1] - 0.12 - np.sin(np.pi * t) ** 0.8 * 0.72
+    near = surface[(np.abs(surface[:, 0] - x) < 0.11) & (np.abs(surface[:, 1] - y) < 0.11) & (surface[:, 2] > NECK[2] - 0.1)]
+    if len(near):
+        pearls.append([x, y, near[:, 2].max() + 0.035])
+pearls = np.array(pearls)
+for _ in range(3):
+    pearls[1:-1, 2] = (pearls[:-2, 2] + pearls[1:-1, 2] * 2 + pearls[2:, 2]) / 4
+anchors['pearls'] = np.round(pearls * SCALE, 5).tolist()
+ears = sum(np.linalg.norm(target(f'ears/{s}-ear-lobe-incr'), axis=1) for s in ('l', 'r'))
+lobe = np.flatnonzero(ears > ears.max() * 0.5)
+for side, mask_ in (('lobeL', shape[lobe, 0] > 0), ('lobeR', shape[lobe, 0] < 0)):
+    points = rest['skin'][lobe[mask_]]
+    anchors[side] = (np.array([points[:, 0].mean(), points[:, 1].min(), points[:, 2].mean()]) * SCALE).tolist()
+json.dump(anchors, open(OUT / 'anchors.json', 'w'), separators=(',', ':'))
+
+
+# ---------- textures ----------
+def save(image, name, size, **kw):
+    image.resize((size, size), Image.LANCZOS).save(OUT / f'{name}.webp', 'WEBP', method=6, **kw)
+
+
+def pixels(path, mode='RGBA'):
+    return np.asarray(Image.open(ASSETS / path).convert(mode), np.float32) / 255
+
+
+# Warmer, medium complexion.
+skin_tex = pixels('skins/middleage_caucasian_female/middleage_lightskinned_female_diffuse.png', 'RGB')
+skin_tex = skin_tex * [0.9, 0.78, 0.7]
+# Soft rose lipstick, painted where the lip-shaping targets act.
+lips = sum(np.linalg.norm(target(f'mouth/mouth-{part}-volume-incr'), axis=1) for part in ('upperlip', 'lowerlip'))
+lips /= lips.max()
+mask = Image.new('L', (2048, 2048), 0)
+draw = ImageDraw.Draw(mask)
+for g, corners in body_faces:
+    strength = min(lips[i] for i, _ in corners)
+    if strength > 0.2:
+        draw.polygon([(base_uv[t][0] * 2047, (1 - base_uv[t][1]) * 2047) for _, t in corners], fill=int(255 * min(1, strength * 2)))
+paint = np.asarray(mask.filter(ImageFilter.GaussianBlur(3)), np.float32)[..., None] / 255 * 0.6
+skin_tex = skin_tex * (1 - paint) + skin_tex * np.array([1.0, 0.6, 0.66]) * paint
+save(Image.fromarray((skin_tex.clip(0, 1) * 255).astype(np.uint8)), 'skin', 2048, quality=88)
+
+# Tailoring: the pinstripes become a plain sapphire wool, the skirt charcoal navy, the buttons gilt.
+suit = Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_diffuse.png').convert('RGB')
+rgb = np.asarray(suit, np.float32) / 255
+lum = rgb @ [0.299, 0.587, 0.114]
+sat = rgb.max(axis=2) - rgb.min(axis=2)
+skirt = (np.abs(rgb - rgb[100, 100]).max(axis=2) < 0.09).astype(np.float32)
+skirt = np.asarray(Image.fromarray((skirt * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(7)), np.float32)[..., None] / 255
+weave = np.random.default_rng(7).normal(1, 0.05, lum.shape)[..., None]
+cloth = (np.array([0.125, 0.105, 0.31]) * (1 - skirt) + np.array([0.075, 0.07, 0.15]) * skirt) * weave
+# Only solid round spots are buttons; thin pale threads of the stripe are dropped.
+spots = Image.fromarray((((lum > 0.5) & (sat < 0.12)) * 255).astype(np.uint8))
+button = (np.asarray(spots.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.MaxFilter(7))) > 127)[..., None]
+cloth = np.where(button, np.array([0.86, 0.68, 0.36]) * (0.6 + lum[..., None] * 0.5), cloth)
+save(Image.fromarray((cloth.clip(0, 1) * 255).astype(np.uint8)), 'suit', 1024, quality=90)
+save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_normal.png').convert('RGB'), 'suit_normal', 1024, quality=92)
+save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_ao.png').convert('RGB'), 'suit_ao', 1024, quality=85)
+
+hair = pixels(f'hair/{HAIR}/{HAIR}_diffuse.png')
+tone = hair[..., :3] @ [0.299, 0.587, 0.114]
+tone = tone / tone[hair[..., 3] > 0.5].mean()  # same depth of colour whichever style is used
+hair[..., :3] = np.clip(tone[..., None] * [0.16, 0.105, 0.078], 0, 1)
+save(Image.fromarray((hair * 255).astype(np.uint8), 'RGBA'), 'hair', 1024, quality=92)
+
+for name, path, size in [
+    ('eyes', 'eyes/materials/brown_eye.png', 512),
+    ('brows', 'eyebrows/eyebrow001/eyebrow001.png', 512),
+    ('lashes', 'eyelashes/eyelashes01/eyelashes01.png', 512),
+    ('teeth', 'teeth/teeth_base/teeth.png', 512),
+    ('tongue', 'tongue/tongue01/tongue01_diffuse.png', 256),
+]:
+    save(Image.open(ASSETS / path).convert('RGBA'), name, size, quality=92)
+
+(OUT / 'LICENSE.txt').write_text(
+    'tutor.glb and the textures in this folder are built from MakeHuman community assets\n'
+    '(https://www.makehumancommunity.org), released under CC0 1.0. See scripts/build_tutor.py.\n', encoding='utf-8')
+for f in sorted(OUT.iterdir()):
+    print(f'{f.stat().st_size / 1024:8.0f} KB  {f.name}')
