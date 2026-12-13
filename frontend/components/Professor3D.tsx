@@ -11,7 +11,7 @@ import * as THREE from 'three';
 
 type V3 = [number, number, number];
 interface Anchors {
-  neck: V3; yaw: number; pitch: number; eyeL: V3; eyeR: V3; lobeL: V3; lobeR: V3;
+  neck: V3; head: V3; yaw: number; pitch: number; eyeL: V3; eyeR: V3; lobeL: V3; lobeR: V3;
   handL: { pos: V3; dir: V3 }; badge: V3 | null; open: { apex: number; top: number };
 }
 
@@ -24,7 +24,7 @@ const TEXTURES = {
   skin: '/tutor/skin.webp', suit: '/tutor/suit.webp', suitNormal: '/tutor/suit_normal.webp', suitAo: '/tutor/suit_ao.webp', suitGlow: '/tutor/suit_glow.webp',
   top: '/tutor/top.webp', topNormal: '/tutor/top_normal.webp',
   hair: '/tutor/hair.webp', eyes: '/tutor/eyes.webp', brows: '/tutor/brows.webp', lashes: '/tutor/lashes.webp',
-  teeth: '/tutor/teeth.webp', tongue: '/tutor/tongue.webp',
+  teeth: '/tutor/teeth.webp', tongue: '/tutor/tongue.webp', skinDetail: '/tutor/skin_detail.webp', skinRough: '/tutor/skin_rough.webp',
 };
 const COLOUR = ['skin', 'suit', 'suitGlow', 'top', 'hair', 'eyes', 'brows', 'lashes', 'teeth', 'tongue'] as const;
 
@@ -50,7 +50,37 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 };
 
-function useMaterials(open: Anchors['open']) {
+/* Driven every frame; the hair's vertex shader reads it to sway. */
+const SWAY = { value: 0 };
+
+/* Skin scatters light: the lit side bleeds a warm red into the shadow terminator (wrapped, red-weighted diffuse). */
+function scatter(material: THREE.MeshPhysicalMaterial) {
+  material.onBeforeCompile = (shader) => {
+    const chunk = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+      'vec3 irradiance = dotNL * directLight.color;',
+      `float wrapNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.5 ) / 1.5 );
+       vec3 irradiance = directLight.color * ( vec3( dotNL ) + vec3( 1.0, 0.45, 0.3 ) * max( wrapNL * wrapNL - dotNL, 0.0 ) * 0.45 );`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', chunk);
+  };
+}
+
+/* Strands drift gently from the shoulder-length down; the roots stay put. */
+function swayHair(material: THREE.MeshPhysicalMaterial, headY: number) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSway = SWAY;
+    shader.uniforms.uHeadY = { value: headY };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uSway;\nuniform float uHeadY;')
+      .replace('#include <project_vertex>', `
+        float hang = clamp((uHeadY - 0.02 - transformed.y) / 0.22, 0.0, 1.0);
+        transformed.x += sin(uSway * 1.3 + transformed.y * 18.0) * 0.0035 * hang * hang;
+        transformed.z += sin(uSway * 0.9 + transformed.y * 11.0 + transformed.x * 9.0) * 0.003 * hang * hang;
+        #include <project_vertex>`);
+  };
+}
+
+function useMaterials(open: Anchors['open'], headY: number) {
   const loaded = useTexture(TEXTURES);
   const materials = useMemo(() => {
     // Copies, so the cached originals are never altered.
@@ -58,13 +88,14 @@ function useMaterials(open: Anchors['open']) {
       const copy = texture.clone();
       copy.flipY = false;
       copy.anisotropy = 8;
+      if (key === 'skinDetail' || key === 'skinRough') { copy.wrapS = copy.wrapT = THREE.RepeatWrapping; copy.repeat.set(18, 18); }
       copy.colorSpace = (COLOUR as readonly string[]).includes(key) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       copy.needsUpdate = true;
       return [key, copy];
     })) as Record<keyof typeof TEXTURES, THREE.Texture>;
     const soft = { transparent: true, depthWrite: false, side: THREE.DoubleSide };
     // The blazer's front opens in a smooth V: fragments inside it are discarded.
-    const blazer = new THREE.MeshPhysicalMaterial({ map: t.suit, normalMap: t.suitNormal, aoMap: t.suitAo, emissiveMap: t.suitGlow, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 2.4, roughness: 0.62, sheen: 0.6, sheenColor: new THREE.Color('#3b5bd0'), sheenRoughness: 0.5, side: THREE.DoubleSide });
+    const blazer = new THREE.MeshPhysicalMaterial({ map: t.suit, normalMap: t.suitNormal, aoMap: t.suitAo, emissiveMap: t.suitGlow, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.3, roughness: 0.62, sheen: 0.6, sheenColor: new THREE.Color('#3b5bd0'), sheenRoughness: 0.5, side: THREE.DoubleSide });
     blazer.onBeforeCompile = (shader) => {
       shader.uniforms.uApex = { value: open.apex };
       shader.uniforms.uTop = { value: open.top };
@@ -77,18 +108,22 @@ function useMaterials(open: Anchors['open']) {
           float lap = clamp((vModel.y - uApex) / (uTop - uApex), 0.0, 1.0);
           if (vModel.z > 0.0 && vModel.y > uApex && abs(vModel.x) < 0.009 + 0.095 * pow(lap, 0.9)) discard;`);
     };
+    const skin = new THREE.MeshPhysicalMaterial({ map: t.skin, normalMap: t.skinDetail, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: t.skinRough, roughness: 1, sheen: 0.15, sheenColor: new THREE.Color('#ffc8b8'), sheenRoughness: 0.6, specularIntensity: 0.5, ior: 1.4, envMapIntensity: 0.8 });
+    scatter(skin);
+    const hair = new THREE.MeshPhysicalMaterial({ map: t.hair, color: '#8c7e7a', roughness: 0.38, alphaTest: 0.32, alphaToCoverage: true, side: THREE.DoubleSide, sheen: 0.5, sheenColor: new THREE.Color('#a46a46'), envMapIntensity: 0.8 });
+    swayHair(hair, headY);
     return {
-      skin: new THREE.MeshPhysicalMaterial({ map: t.skin, roughness: 0.5, sheen: 0.35, sheenColor: new THREE.Color('#ff9d84'), sheenRoughness: 0.55, specularIntensity: 0.6, envMapIntensity: 0.75 }),
+      skin,
       suit: blazer,
       top: new THREE.MeshPhysicalMaterial({ map: t.top, normalMap: t.topNormal, normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.82, sheen: 0.4, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 10, polygonOffsetUnits: 10 }),
-      hair: new THREE.MeshPhysicalMaterial({ map: t.hair, color: '#8c7e7a', roughness: 0.42, alphaTest: 0.32, alphaToCoverage: true, side: THREE.DoubleSide, sheen: 0.6, sheenColor: new THREE.Color('#a46a46'), envMapIntensity: 0.7 }),
-      eyes: new THREE.MeshPhysicalMaterial({ map: t.eyes, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05, alphaTest: 0.5 }),
+      hair,
+      eyes: new THREE.MeshPhysicalMaterial({ map: t.eyes, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, specularIntensity: 1, alphaTest: 0.5 }),
       brows: new THREE.MeshStandardMaterial({ map: t.brows, color: '#1d120d', roughness: 0.85, ...soft }),
       lashes: new THREE.MeshStandardMaterial({ map: t.lashes, color: '#1a100c', roughness: 0.8, ...soft }),
       teeth: new THREE.MeshStandardMaterial({ map: t.teeth, roughness: 0.35, color: '#e6dfd4', alphaTest: 0.4, side: THREE.DoubleSide }),
       tongue: new THREE.MeshStandardMaterial({ map: t.tongue, roughness: 0.5, alphaTest: 0.4, side: THREE.DoubleSide }),
     };
-  }, [loaded, open]);
+  }, [loaded, open, headY]);
   useEffect(() => () => Object.values(materials).forEach((m) => { m.map?.dispose(); m.dispose(); }), [materials]);
   return materials;
 }
@@ -184,9 +219,10 @@ function Tablet({ hand }: { hand: Anchors['handL'] }) {
 
 function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boolean; still: boolean }) {
   const { scene } = useGLTF(MODEL, false);
-  const materials = useMaterials(anchors.open);
+  const materials = useMaterials(anchors.open, anchors.head[1]);
   const specs = useRef<THREE.Group>(null);
-  const now = useRef({ mouthOpen: 0, blink: 0, smile: 0, headYaw: 0, headPitch: 0, gesture: 0 });
+  const now = useRef({ mouthOpen: 0, blink: 0, smile: 0, headYaw: 0, headPitch: 0, gesture: 0, brows: 0, gazeX: 0, gazeY: 0, breath: 0 });
+  const mind = useRef({ nextBlink: 2, blinkAt: -1, nextGlance: 1, glanceX: 0, glanceY: 0 });
 
   // The meshes are reached through this group, as three.js objects are updated in place.
   const model = useRef<THREE.Group>(null);
@@ -203,17 +239,35 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
     });
   }, [scene, materials]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, pointer }, delta) => {
     const t = clock.elapsedTime;
     const w = now.current;
+    const m = mind.current;
+    SWAY.value = still ? 0 : t;
     const toward = (key: keyof typeof w, target: number, speed: number) => { w[key] += (target - w[key]) * (1 - Math.exp(-speed * delta)); };
     // A warm smile with the teeth just showing; uneven rhythms read as speech rather than a metronome.
     toward('mouthOpen', speaking ? 0.12 + Math.max(0, Math.sin(t * 12.5) * 0.55 + Math.sin(t * 7.1) * 0.45) * (0.7 + 0.3 * Math.sin(t * 2.3)) : 0.14, 24);
-    w.blink = !still && t % 4.3 < 0.15 ? Math.sin(((t % 4.3) / 0.15) * Math.PI) : 0;
+    // Blinks come at irregular intervals, now and then in pairs.
+    if (!still && m.blinkAt < 0 && t >= m.nextBlink) { m.blinkAt = t; m.nextBlink = t + (Math.random() < 0.18 ? 0.3 : 1.8 + Math.random() * 4.4); }
+    if (m.blinkAt >= 0) {
+      const p = (t - m.blinkAt) / 0.17;
+      if (p >= 1) { w.blink = 0; m.blinkAt = -1; } else w.blink = p < 0.4 ? p / 0.4 : 1 - ((p - 0.4) / 0.6) ** 1.6;
+    }
     toward('smile', speaking ? 0.45 + 0.1 * Math.sin(t * 0.8) : 0.62, 3);
-    toward('headYaw', still ? 0 : Math.sin(t * 0.37) * 0.3 + (speaking ? Math.sin(t * 1.1) * 0.2 : 0), 3);
-    toward('headPitch', still ? 0 : speaking ? Math.sin(t * 2.1) * 0.2 : Math.sin(t * 0.6) * 0.1, 4);
+    toward('headYaw', still ? 0 : Math.sin(t * 0.37) * 0.3 + (speaking ? Math.sin(t * 1.1) * 0.2 : 0) + pointer.x * 0.25, 3);
+    toward('headPitch', still ? 0 : (speaking ? Math.sin(t * 2.1) * 0.2 : Math.sin(t * 0.6) * 0.1) - pointer.y * 0.2, 4);
     toward('gesture', still ? 0.3 : speaking ? 0.4 + Math.sin(t * 1.6) * 0.6 : 0.3 + Math.sin(t * 0.9) * 0.2, 3);
+    // Eyebrows lift as she makes a point and settle between thoughts.
+    toward('brows', still ? 0.1 : 0.1 + (speaking ? Math.max(0, Math.sin(t * 0.85) * Math.sin(t * 2.3 + 1)) * 0.7 : Math.max(0, Math.sin(t * 0.3)) * 0.15), 5);
+    // Her eyes hold the viewer's gaze, drift in small glances, and follow the pointer a little.
+    if (!still && t >= m.nextGlance) {
+      m.nextGlance = t + 0.7 + Math.random() * 2.2;
+      m.glanceX = (Math.random() - 0.5) * 0.3;
+      m.glanceY = (Math.random() - 0.5) * 0.18;
+    }
+    toward('gazeX', still ? 0 : -w.headYaw * 0.67 + pointer.x * 0.3 + m.glanceX, 14);
+    toward('gazeY', still ? 0 : -w.headPitch * 0.48 - pointer.y * 0.25 + m.glanceY, 14);
+    toward('breath', still ? 0.5 : 0.5 + 0.5 * Math.sin(t * (speaking ? 1.7 : 1.35)), 6);
 
     model.current?.traverse((o) => {
       const { morphTargetDictionary: names, morphTargetInfluences: values } = o as THREE.Mesh;
@@ -351,11 +405,11 @@ function Desk() {
 /* Frames her from the desk to just above her hair, with a slow drift for depth. */
 function Camera({ eye, still }: { eye: number; still: boolean }) {
   const { camera, size } = useThree();
-  const target = useMemo(() => new THREE.Vector3(-0.07, eye - 0.2, 0), [eye]);
+  const target = useMemo(() => new THREE.Vector3(-0.04, eye - 0.15, 0), [eye]);
   useFrame(({ clock, pointer }) => {
     const tan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
     const aspect = size.width / Math.max(1, size.height);
-    const distance = Math.max(0.44 / tan, 0.44 / tan / aspect);
+    const distance = Math.max(0.37 / tan, 0.37 / tan / aspect);
     const drift = still ? 0 : Math.sin(clock.elapsedTime * 0.23) * 0.04 + pointer.x * 0.06;
     camera.position.set(target.x + Math.sin(drift) * distance, eye - 0.12, Math.cos(drift) * distance);
     camera.lookAt(target);
@@ -369,11 +423,12 @@ function Scene({ speaking, still }: { speaking: boolean; still: boolean }) {
   return (
     <>
       <Camera eye={eye} still={still} />
-      <directionalLight position={[0.8, eye + 0.7, 1.5]} intensity={1.6} color="#fff1e4" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.006} shadow-radius={6}>
+      {/* a large soft key from the upper left, a gentle fill, and a cool rim to separate her from the wall */}
+      <directionalLight position={[-0.9, eye + 0.6, 1.5]} intensity={1.9} color="#fff0e2" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.006} shadow-radius={9}>
         <orthographicCamera attach="shadow-camera" args={[-0.6, 0.6, 0.5, -0.7, 0.1, 5]} />
       </directionalLight>
-      <directionalLight position={[1.6, eye, -0.6]} intensity={1.5} color={CYAN} />
-      <directionalLight position={[-1.6, eye, 0.9]} intensity={0.4} color="#c8d4ff" />
+      <directionalLight position={[1.6, eye, -0.6]} intensity={0.55} color="#a9d8ff" />
+      <directionalLight position={[1.4, eye - 0.1, 1.3]} intensity={0.55} color="#ffe9d6" />
       <pointLight position={[-0.45, eye - 0.1, -0.2]} intensity={0.9} color="#ffc98a" />
       <Woman anchors={anchors} speaking={speaking} still={still} />
       <Backdrop />
@@ -386,7 +441,7 @@ function Scene({ speaking, still }: { speaking: boolean; still: boolean }) {
 
 export default function Professor3D({ speaking, active, still }: { speaking: boolean; active: boolean; still: boolean }) {
   return (
-    <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 24, position: [0, 1.5, 2], near: 0.05, far: 20 }} frameloop={active ? 'always' : 'never'} gl={{ alpha: true, antialias: true }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 24, position: [0, 1.5, 2], near: 0.05, far: 20 }} frameloop={active ? 'always' : 'never'} gl={{ alpha: true, antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.05 }}>
       <ambientLight intensity={0.28} color="#cfd8ff" />
       <Environment resolution={256}>
         <Lightformer form="rect" intensity={1.4} position={[0, 2, 4]} scale={[5, 3, 1]} color="#fff3e6" />

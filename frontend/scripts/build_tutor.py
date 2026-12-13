@@ -64,6 +64,7 @@ EXPRESSIONS = {
     'mouthOpen': expression(('mouth-open', 0.55), ('mouth-parling', 0.2)),
     'blink': expression(('eye-left-closure', 1.0), ('eye-right-closure', 1.0)),
     'smile': expression(('mouth-corner-puller', 1.0)),
+    'brows': expression(('eyebrows-left-up', 0.8), ('eyebrows-right-up', 0.8), ('eyebrows-left-inner-up', 0.3), ('eyebrows-right-inner-up', 0.3)),
 }
 
 
@@ -78,12 +79,14 @@ for name, w in [
     ('mouth/mouth-lowerlip-volume-incr', 0.3), ('mouth/mouth-upperlip-volume-incr', 0.25), ('mouth/mouth-cupidsbow-incr', 0.45),
     ('mouth/mouth-scale-horiz-decr', 0.2), ('mouth/mouth-angles-up', 0.35), 
     ('neck/neck-scale-horiz-decr', 0.35), ('neck/measure-neck-circ-decr', 0.5),
+    # Slender, feminine shoulders and waist.
+    ('torso/torso-vshape-decr', 0.7), ('torso/measure-shoulder-dist-decr', 0.5), ('torso/measure-waist-circ-decr', 0.5), ('torso/torso-scale-horiz-decr', 0.15),
 ]:
     shape += w * target(name)
 for name, w in [
     ('cheek/cheek-volume-incr', 0.12), ('cheek/cheek-bones-incr', 0.3), 
     ('eyes/eye-scale-incr', 0.25), ('eyes/eye-height1-incr', 0.15), ('eyes/eye-height2-incr', 0.12), ('eyes/eye-corner2-up', 0.25),
-    ('eyes/eye-bag-decr', 0.6), ('eyes/eye-eyefold-angle-up', 0.2), ('ears/ear-scale-decr', 0.3),
+    ('eyes/eye-bag-decr', 0.6), ('arms/upperarm-fat-decr', 0.35), ('eyes/eye-height3-incr', 0.15), ('eyes/eye-eyefold-angle-up', 0.2), ('ears/ear-scale-decr', 0.3),
 ]:
     side, rest_ = name.split('/')
     shape += w * (target(f'{side}/l-{rest_}') + target(f'{side}/r-{rest_}'))
@@ -270,13 +273,42 @@ def wavy(points):
     return points + hair_wave
 
 
-def frame(delta=0, extra=None):
+def smooth(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def breathe(points):
+    """The ribcage swells forwards and the shoulders lift a little (decimetres)."""
+    x, y, z = points.T
+    apex = joint('joint-pelvis')[1] + 1.6
+    chest = smooth((y - (apex - 0.8)) / 1.4) * (1 - smooth((y - (NECK[1] - 1.6)) / 1.2))
+    shoulders = smooth((np.abs(x) - 0.9) / 0.8) * smooth((y - (NECK[1] - 2.2)) / 0.8) * (1 - smooth((y - (NECK[1] - 0.2)) / 0.5))
+    return points + np.c_[np.zeros_like(x), 0.05 * shoulders, 0.07 * chest * (z > 0) + 0.03 * chest * (z <= 0)]
+
+
+def look(points, yaw, pitch):
+    """Turns each eyeball about its own centre."""
+    out = points.copy()
+    for mask in (points[:, 0] > 0, points[:, 0] < 0):
+        c = points[mask].mean(axis=0)
+        q = axis_angle((0, 1, 0), yaw) @ axis_angle((1, 0, 0), pitch)
+        out[mask] = (points[mask] - c) @ q.T + c
+    return out
+
+
+def frame(delta=0, extra=None, gaze=None, breath=False):
     body = shape + delta
     matrices = pose(extra or {})
     out = {'skin': skin(body, W, matrices)}
     for p in pieces:
         fitted = p.fit(body)
         out[p.name] = skin(wavy(fitted) if p.name == 'hair' else fitted, p.weights(), matrices)
+    if gaze:
+        out['eyes'] = look(out['eyes'], *gaze)
+    if breath:
+        for name in ('skin', 'suit', 'top'):
+            out[name] = breathe(out[name])
     return out
 
 
@@ -286,6 +318,9 @@ morphs = {name: frame(delta=d) for name, d in EXPRESSIONS.items()}
 morphs['headYaw'] = frame(extra={'neck_01': axis_angle((0, 1, 0), YAW)})
 morphs['headPitch'] = frame(extra={'neck_01': axis_angle((1, 0, 0), PITCH)})
 morphs['gesture'] = frame(extra={'lowerarm_r': axis_angle((1, 0, 0), -LIFT)})
+morphs['gazeX'] = frame(gaze=(0.3, 0))
+morphs['gazeY'] = frame(gaze=(0, 0.25))
+morphs['breath'] = frame(breath=True)
 
 
 # ---------- glTF ----------
@@ -373,6 +408,8 @@ def add_mesh(name, faces, uv):
     }
     names = []
     for key, moved in morphs.items():
+        if np.abs(moved[name] - rest[name]).max() < 1e-7:
+            continue  # this morph leaves the mesh alone
         n1 = normals(moved[name], faces)
         primitive['targets'].append({
             'POSITION': accessor((moved[name][vi] - rest[name][vi]) * SCALE, 'VEC3', bounds=True),
@@ -449,7 +486,36 @@ def pixels(path, mode='RGBA'):
 
 # Smooth young skin in a warm, glowing tone.
 skin_tex = pixels('skins/young_caucasian_female/young_lightskinned_female_diffuse.png', 'RGB')
-skin_tex = skin_tex * [0.9, 0.73, 0.62]
+skin_tex = skin_tex * [0.9, 0.77, 0.7]
+def periodic_noise(size, falloff, seed):
+    """Tileable noise: white noise shaped in the frequency domain."""
+    rng = np.random.default_rng(seed)
+    f = np.hypot(*np.meshgrid(np.fft.fftfreq(size), np.fft.rfftfreq(size), indexing='ij'))
+    f[0, 0] = 1
+    spectrum = np.fft.rfft2(rng.normal(size=(size, size))) / f ** falloff
+    spectrum[0, 0] = 0
+    n = np.fft.irfft2(spectrum, s=(size, size))
+    return n / n.std()
+
+
+# Natural variation in skin tone: faint blotchy warmth, never a flat colour.
+warm = periodic_noise(2048, 1.6, 21)[..., None]
+fine = periodic_noise(2048, 0.6, 22)[..., None]
+skin_tex = skin_tex * (1 + 0.018 * warm * np.array([0.6, 1.0, 1.0])) * (1 + 0.012 * fine)
+
+# Pores and fine lines for the skin's close-up detail (tiled over the skin texture).
+pores = np.clip(periodic_noise(512, 0.15, 5), -1, 2.5)
+pores = np.where(pores > 1.4, pores - 1.4, 0) * -1  # small pits
+lines = periodic_noise(512, 1.1, 6)
+height = pores * 0.9 + lines * 0.18 + periodic_noise(512, 0.45, 7) * 0.22
+gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 0.5
+gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 0.5
+normal = np.dstack([-gx, gy, np.ones_like(gx) * 0.5])
+normal = normal / np.linalg.norm(normal, axis=2, keepdims=True)
+Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8)).save(OUT / 'skin_detail.webp', 'WEBP', quality=93)
+rough = np.clip(0.62 + 0.09 * periodic_noise(512, 0.8, 8) + 0.05 * pores, 0.25, 0.95)
+Image.fromarray((np.dstack([rough * 0 + 1, rough, rough * 0 + 1]) * 255).astype(np.uint8)).save(OUT / 'skin_rough.webp', 'WEBP', quality=93)
+
 # Makeup, painted onto the regions that the matching face targets move.
 def region(names, floor):
     pull = sum(np.linalg.norm(target(n), axis=1) for n in names)
@@ -472,6 +538,7 @@ def paint(layer, blur, colour, amount):
 paint(region(['mouth/mouth-upperlip-volume-incr', 'mouth/mouth-lowerlip-volume-incr'], 0.2), 3, [1.0, 0.62, 0.66], 0.55)  # rose lips
 paint(region(['cheek/l-cheek-volume-incr', 'cheek/r-cheek-volume-incr'], 0.35), 38, [1.0, 0.8, 0.8], 0.55)  # blush
 paint(region(['eyes/l-eye-eyefold-convex', 'eyes/r-eye-eyefold-convex'], 0.25), 10, [0.9, 0.74, 0.78], 0.5)  # soft eyeshadow
+paint(region(['eyes/l-eye-height1-incr', 'eyes/r-eye-height1-incr'], 0.55), 2.5, [0.45, 0.33, 0.33], 0.55)  # eyeliner
 save(Image.fromarray((skin_tex.clip(0, 1) * 255).astype(np.uint8)), 'skin', 2048, quality=88)
 
 # Tailoring: the pinstripes become a plain midnight-navy wool.
