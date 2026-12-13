@@ -146,7 +146,7 @@ def pose(extra):
     # Where each limb segment should point (x: her left, y: up, z: towards the learner), and its roll.
     aim = {
         'upperarm_r': ((-0.3, -0.93, 0.1), 0), 'lowerarm_r': ((-0.5, 0.2, 0.84), 0.9), 'hand_r': ((-0.55, 0.45, 0.7), 0.8),
-        'upperarm_l': ((0.2, -0.97, 0.1), 0), 'lowerarm_l': ((-0.55, 0.0, 0.83), -0.5), 'hand_l': ((-0.97, 0.12, 0.2), -0.4),
+        'upperarm_l': ((0.2, -0.97, 0.05), 0), 'lowerarm_l': ((0.08, -0.97, 0.22), 0), 'hand_l': ((0.06, -0.98, 0.18), 0),
     }
     world = {}
 
@@ -464,7 +464,7 @@ wrist = (posed[hand] @ np.append(wrist_head, 1))[:3]
 tip = (posed[hand] @ np.append(wrist_tail, 1))[:3]
 anchors['handL'] = {'pos': (wrist * SCALE).tolist(), 'dir': unit(tip - wrist).tolist()}
 cloth_pts = rest['suit']
-spot = np.array([-1.25, NECK[1] - 1.0])
+spot = np.array([1.25, NECK[1] - 1.0])
 near = cloth_pts[np.linalg.norm(cloth_pts[:, :2] - spot, axis=1) < 0.45]
 anchors['badge'] = (np.array([spot[0], spot[1], near[:, 2].max() + 0.03]) * SCALE).tolist() if len(near) else None
 ears = sum(np.linalg.norm(target(f'ears/{s}-ear-lobe-incr'), axis=1) for s in ('l', 'r'))
@@ -549,7 +549,7 @@ sat = rgb.max(axis=2) - rgb.min(axis=2)
 skirt = (np.abs(rgb - rgb[100, 100]).max(axis=2) < 0.09).astype(np.float32)
 skirt = np.asarray(Image.fromarray((skirt * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(7)), np.float32)[..., None] / 255
 weave = np.random.default_rng(7).normal(1, 0.05, lum.shape)[..., None]
-cloth = (np.array([0.055, 0.075, 0.2]) * (1 - skirt) + np.array([0.045, 0.05, 0.11]) * skirt) * weave
+cloth = (np.array([0.9, 0.91, 0.94]) * (1 - skirt) + np.array([0.86, 0.87, 0.91]) * skirt) * np.clip(weave, 0.9, 1.1)
 # Glowing cyan seams along the edge of every panel of the jacket.
 panel = Image.fromarray((((1 - skirt[..., 0]) > 0.5) * 255).astype(np.uint8))
 edge = np.asarray(panel, np.float32) - np.asarray(panel.filter(ImageFilter.MinFilter(11)), np.float32)
@@ -561,7 +561,7 @@ save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_norm
 save(Image.open(ASSETS / 'clothes/female_elegantsuit01/female_elegantsuit01_ao.png').convert('RGB'), 'suit_ao', 1024, quality=85)
 
 # The white top worn under the blazer.
-white = (np.array([0.93, 0.93, 0.95]) * np.random.default_rng(3).normal(1, 0.025, (512, 512, 1))).clip(0, 1)
+white = (np.array([0.55, 0.68, 0.86]) * np.random.default_rng(3).normal(1, 0.025, (512, 512, 1))).clip(0, 1)
 Image.fromarray((white * 255).astype(np.uint8)).save(OUT / 'top.webp', 'WEBP', quality=90)
 save(Image.open(ASSETS / 'clothes/female_casualsuit01/female_casualsuit01_normal.png').convert('RGB'), 'top_normal', 512, quality=90)
 

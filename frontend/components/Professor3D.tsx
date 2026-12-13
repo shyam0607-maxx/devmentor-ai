@@ -15,9 +15,6 @@ interface Anchors {
   handL: { pos: V3; dir: V3 }; badge: V3 | null; open: { apex: number; top: number };
 }
 
-const CYAN = '#35d6ff';
-const SILVER = '#cdd5e3';
-const Silver = () => <meshStandardMaterial color={SILVER} metalness={1} roughness={0.2} />;
 
 const MODEL = '/tutor/tutor.glb';
 const TEXTURES = {
@@ -95,7 +92,7 @@ function useMaterials(open: Anchors['open'], headY: number) {
     })) as Record<keyof typeof TEXTURES, THREE.Texture>;
     const soft = { transparent: true, depthWrite: false, side: THREE.DoubleSide };
     // The blazer's front opens in a smooth V: fragments inside it are discarded.
-    const blazer = new THREE.MeshPhysicalMaterial({ map: t.suit, normalMap: t.suitNormal, aoMap: t.suitAo, emissiveMap: t.suitGlow, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.3, roughness: 0.62, sheen: 0.6, sheenColor: new THREE.Color('#3b5bd0'), sheenRoughness: 0.5, side: THREE.DoubleSide });
+    const blazer = new THREE.MeshPhysicalMaterial({ map: t.suit, normalMap: t.suitNormal, aoMap: t.suitAo, roughness: 0.7, sheen: 0.5, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6, side: THREE.DoubleSide });
     blazer.onBeforeCompile = (shader) => {
       shader.uniforms.uApex = { value: open.apex };
       shader.uniforms.uTop = { value: open.top };
@@ -115,7 +112,7 @@ function useMaterials(open: Anchors['open'], headY: number) {
     return {
       skin,
       suit: blazer,
-      top: new THREE.MeshPhysicalMaterial({ map: t.top, normalMap: t.topNormal, normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.82, sheen: 0.4, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 10, polygonOffsetUnits: 10 }),
+      top: new THREE.MeshPhysicalMaterial({ color: '#e8eef8', normalMap: t.topNormal, normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.82, sheen: 0.4, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 10, polygonOffsetUnits: 10 }),
       hair,
       eyes: new THREE.MeshPhysicalMaterial({ map: t.eyes, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, specularIntensity: 1, alphaTest: 0.5 }),
       brows: new THREE.MeshStandardMaterial({ map: t.brows, color: '#1d120d', roughness: 0.85, ...soft }),
@@ -128,99 +125,44 @@ function useMaterials(open: Anchors['open'], headY: number) {
   return materials;
 }
 
-function Glasses({ anchors }: { anchors: Anchors }) {
-  const { eyeL, eyeR } = anchors;
-  const z = Math.max(eyeL[2], eyeR[2]) + 0.017;
-  const y = (eyeL[1] + eyeR[1]) / 2 - 0.001;
-  const half = (eyeL[0] - eyeR[0]) / 2, mid = (eyeL[0] + eyeR[0]) / 2;
-  const wires = useMemo(() => {
-    const wire = (points: V3[]) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 32, 0.0009, 8, false);
-    return [
-      wire([[mid - half + 0.027, y + 0.006, z], [mid, y + 0.011, z + 0.004], [mid + half - 0.027, y + 0.006, z]]),
-      ...[-1, 1].map((s) => wire([[mid + s * (half + 0.0275), y + 0.005, z - 0.002], [mid + s * (half + 0.041), y + 0.006, z - 0.035], [mid + s * (half + 0.046), y - 0.001, z - 0.1]])),
-    ];
-  }, [half, mid, y, z]);
-  return (
-    <group>
-      {[eyeR, eyeL].map((eye, i) => (
-        <group key={i} position={[eye[0], y, z]} scale={[1, 0.82, 1]} rotation={[0, (i ? 1 : -1) * 0.1, 0]}>
-          <mesh><torusGeometry args={[0.0275, 0.0011, 10, 64]} /><Silver /></mesh>
-          <mesh><circleGeometry args={[0.0275, 48]} /><meshPhysicalMaterial color="#dfeaff" transparent opacity={0.07} roughness={0.02} metalness={0.4} depthWrite={false} /></mesh>
-        </group>
-      ))}
-      {wires.map((geometry, i) => <mesh key={i} geometry={geometry}><Silver /></mesh>)}
-    </group>
-  );
-}
-
-/* The glowing "AI" patch on her lapel. */
-function Badge({ at }: { at: V3 }) {
-  const texture = useMemo(() => paint(256, 160, (ctx, w, h) => {
+/* The college crest embroidered on the left chest of her white coat. If /tutor/cit-logo.png exists it is drawn; otherwise a lettered crest is shown. */
+function Crest({ at }: { at: V3 }) {
+  const texture = useMemo(() => paint(256, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    roundRect(ctx, 10, 10, w - 20, h - 20, 44);
-    ctx.fillStyle = 'rgba(8, 40, 86, .9)';
-    ctx.fill();
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = CYAN;
-    ctx.shadowColor = CYAN;
-    ctx.shadowBlur = 18;
-    ctx.stroke();
-    ctx.font = '800 92px Manrope, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#9fefff';
-    ctx.fillText('AI', w / 2, h / 2 + 6);
+    ctx.beginPath(); ctx.arc(w / 2, h / 2, 118, 0, Math.PI * 2);
+    ctx.fillStyle = '#10265c'; ctx.fill();
+    ctx.lineWidth = 8; ctx.strokeStyle = '#d9b45a'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(w / 2, h / 2, 96, 0, Math.PI * 2);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(217,180,90,.7)'; ctx.stroke();
+    ctx.fillStyle = '#f4e3b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '800 84px Georgia, serif'; ctx.fillText('CIT', w / 2, h / 2 - 4);
+    ctx.font = '600 15px Georgia, serif'; ctx.fillText('CHENNAI INSTITUTE', w / 2, h / 2 + 50);
+    ctx.fillText('OF TECHNOLOGY', w / 2, h / 2 + 68);
   }), []);
-  useEffect(() => () => texture.dispose(), [texture]);
+  useEffect(() => {
+    const logo = new Image();
+    logo.onload = () => {
+      const canvas = texture.image as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const scale = Math.min(canvas.width / logo.width, canvas.height / logo.height);
+      ctx.drawImage(logo, (canvas.width - logo.width * scale) / 2, (canvas.height - logo.height * scale) / 2, logo.width * scale, logo.height * scale);
+      texture.needsUpdate = true;
+    };
+    logo.src = '/tutor/cit-logo.png';
+    return () => { logo.onload = null; texture.dispose(); };
+  }, [texture]);
   return (
-    <mesh position={at} rotation={[0, -0.32, 0.12]}>
-      <planeGeometry args={[0.044, 0.0275]} />
-      <meshBasicMaterial map={texture} transparent toneMapped={false} />
+    <mesh position={[at[0] - 0.014, at[1] + 0.005, at[2] + 0.002]} rotation={[0, 0.25, -0.06]}>
+      <planeGeometry args={[0.05, 0.05]} />
+      <meshStandardMaterial map={texture} transparent roughness={0.7} metalness={0} />
     </mesh>
-  );
-}
-
-/* The tablet she holds, its screen glowing. */
-function Tablet({ hand }: { hand: Anchors['handL'] }) {
-  const screen = useMemo(() => paint(512, 340, (ctx, w, h) => {
-    const sky = ctx.createLinearGradient(0, 0, w, h);
-    sky.addColorStop(0, '#0d2a63'); sky.addColorStop(1, '#0a6f9e');
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255,255,255,.9)';
-    ctx.font = '700 34px Manrope, system-ui, sans-serif';
-    ctx.fillText('Today’s plan', 34, 62);
-    [['Stacks', 0.8], ['Queues', 0.55], ['Trees', 0.3]].forEach(([label, fill], i) => {
-      const y = 112 + i * 70;
-      ctx.font = '600 24px Manrope, system-ui, sans-serif';
-      ctx.fillStyle = '#cfeaff'; ctx.fillText(String(label), 34, y);
-      roundRect(ctx, 170, y - 22, 300, 20, 10); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fill();
-      roundRect(ctx, 170, y - 22, 300 * Number(fill), 20, 10); ctx.fillStyle = CYAN; ctx.fill();
-    });
-  }), []);
-  useEffect(() => () => screen.dispose(), [screen]);
-
-  const placement = useMemo(() => {
-    const x = new THREE.Vector3(...hand.dir).normalize().negate(); // its top edge points to her right, so text reads the right way up
-    const lean = new THREE.Vector3(0, 0.62, 0.78);
-    const z = lean.sub(x.clone().multiplyScalar(lean.dot(x))).normalize();
-    const y = new THREE.Vector3().crossVectors(z, x);
-    const rotation = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-    const position = new THREE.Vector3(...hand.pos).addScaledVector(x, -0.06).add(new THREE.Vector3(0.0, 0.03, 0.045));
-    return { position, rotation };
-  }, [hand]);
-
-  return (
-    <group position={placement.position} rotation={placement.rotation}>
-      <RoundedBox args={[0.26, 0.175, 0.007]} radius={0.007} smoothness={4} castShadow><meshPhysicalMaterial color="#10141f" roughness={0.3} metalness={0.7} /></RoundedBox>
-      <mesh position={[0, 0, 0.0039]}><planeGeometry args={[0.246, 0.161]} /><meshBasicMaterial map={screen} toneMapped={false} /></mesh>
-    </group>
   );
 }
 
 function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boolean; still: boolean }) {
   const { scene } = useGLTF(MODEL, false);
   const materials = useMaterials(anchors.open, anchors.head[1]);
-  const specs = useRef<THREE.Group>(null);
   const now = useRef({ mouthOpen: 0, blink: 0, smile: 0, headYaw: 0, headPitch: 0, gesture: 0, brows: 0, gazeX: 0, gazeY: 0, breath: 0 });
   const mind = useRef({ nextBlink: 2, blinkAt: -1, nextGlance: 1, glanceX: 0, glanceY: 0 });
 
@@ -274,21 +216,12 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
       if (!names || !values) return;
       for (const key in w) if (key in names) values[names[key]] = w[key as keyof typeof w];
     });
-    specs.current?.rotation.set(w.headPitch * anchors.pitch, w.headYaw * anchors.yaw, 0);
   });
 
-  const [nx, ny, nz] = anchors.neck;
   return (
     <group>
       <group ref={model}><primitive object={scene} /></group>
-      {/* glasses turn about the same point as her neck */}
-      <group position={[nx, ny, nz]}>
-        <group ref={specs}>
-          <group position={[-nx, -ny, -nz]}><Glasses anchors={anchors} /></group>
-        </group>
-      </group>
-      <Tablet hand={anchors.handL} />
-      {anchors.badge && <Badge at={anchors.badge} />}
+      {anchors.badge && <Crest at={anchors.badge} />}
     </group>
   );
 }
@@ -405,13 +338,13 @@ function Desk() {
 /* Frames her from the desk to just above her hair, with a slow drift for depth. */
 function Camera({ eye, still }: { eye: number; still: boolean }) {
   const { camera, size } = useThree();
-  const target = useMemo(() => new THREE.Vector3(-0.04, eye - 0.15, 0), [eye]);
+  const target = useMemo(() => new THREE.Vector3(-0.01, eye - 0.1, 0), [eye]);
   useFrame(({ clock, pointer }) => {
     const tan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
     const aspect = size.width / Math.max(1, size.height);
-    const distance = Math.max(0.37 / tan, 0.37 / tan / aspect);
+    const distance = Math.max(0.27 / tan, 0.27 / tan / aspect);
     const drift = still ? 0 : Math.sin(clock.elapsedTime * 0.23) * 0.04 + pointer.x * 0.06;
-    camera.position.set(target.x + Math.sin(drift) * distance, eye - 0.12, Math.cos(drift) * distance);
+    camera.position.set(target.x + Math.sin(drift) * distance, eye - 0.07, Math.cos(drift) * distance);
     camera.lookAt(target);
   });
   return null;
