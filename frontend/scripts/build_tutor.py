@@ -70,8 +70,8 @@ EXPRESSIONS = {
 
 # Feminine, cute proportions: oval face, soft jaw and chin, big bright eyes, a small upturned nose, full lips.
 for name, w in [
-    ('head/head-oval', 0.45), ('head/head-fat-decr', 0.1), ('head/head-scale-horiz-decr', 0.1),
-    ('chin/chin-prominent-decr', 0.4), ('chin/chin-width-decr', 0.45), ('chin/chin-bones-decr', 0.35), ('chin/chin-jaw-drop-decr', 0.2), ('chin/chin-triangle', 0.2),
+    ('head/head-oval', 0.45), ('head/head-fat-decr', 0.3), ('head/head-scale-horiz-decr', 0.1),
+    ('chin/chin-prominent-decr', 0.4), ('chin/chin-width-decr', 0.55), ('chin/chin-bones-decr', 0.35), ('chin/chin-jaw-drop-decr', 0.2), ('chin/chin-triangle', 0.2),
     ('forehead/forehead-nubian-decr', 0.5), ('forehead/forehead-temple-decr', 0.3), ('forehead/forehead-scale-vert-decr', 0.25),
     ('eyebrows/eyebrows-angle-up', 0.35),
     ('nose/nose-scale-horiz-decr', 0.35), ('nose/nose-width1-decr', 0.35), ('nose/nose-width2-decr', 0.4), ('nose/nose-point-width-decr', 0.4),
@@ -84,14 +84,14 @@ for name, w in [
 ]:
     shape += w * target(name)
 for name, w in [
-    ('cheek/cheek-volume-incr', 0.12), ('cheek/cheek-bones-incr', 0.3), 
-    ('eyes/eye-scale-incr', 0.25), ('eyes/eye-height1-incr', 0.15), ('eyes/eye-height2-incr', 0.12), ('eyes/eye-corner2-up', 0.25),
+    ('cheek/cheek-volume-decr', 0.35), ('cheek/cheek-bones-incr', 0.4), 
+    ('eyes/eye-scale-incr', 0.3), ('eyes/eye-height1-incr', 0.15), ('eyes/eye-height2-incr', 0.12), ('eyes/eye-corner2-up', 0.25),
     ('eyes/eye-bag-decr', 0.6), ('arms/upperarm-fat-decr', 0.35), ('eyes/eye-height3-incr', 0.15), ('eyes/eye-eyefold-angle-up', 0.2), ('ears/ear-scale-decr', 0.3),
 ]:
     side, rest_ = name.split('/')
     shape += w * (target(f'{side}/l-{rest_}') + target(f'{side}/r-{rest_}'))
 # A gentle resting smile.
-shape += 0.3 * EXPRESSIONS['smile']
+shape += 0.18 * EXPRESSIONS['smile']
 
 # ---------- skeleton ----------
 groups = {}
@@ -267,9 +267,9 @@ def wavy(points):
     if hair_wave is None:
         x, y, z = points.T
         length = np.clip((HEAD[1] + 0.4 - y) / 2.0, 0, 1) ** 0.8
-        hair_wave = np.c_[x * 0.07 * length + 0.34 * length * np.sin(y * 3.6 + x * 1.6),
+        hair_wave = np.c_[x * 0.07 * length + 0.24 * length * np.sin(y * 6.2 + x * 1.6),
                           np.zeros_like(y),
-                          0.12 * length * np.cos(y * 2.9 + 1.0 + x * 1.2) + 0.05 * length]
+                          0.17 * length * np.cos(y * 5.4 + 1.0 + x * 1.2) + 0.05 * length]
     return points + hair_wave
 
 

@@ -125,6 +125,72 @@ function useMaterials(open: Anchors['open'], headY: number) {
   return materials;
 }
 
+/* Dark-rimmed round glasses that sit on her nose. */
+function Glasses({ anchors }: { anchors: Anchors }) {
+  const { eyeL, eyeR } = anchors;
+  const z = Math.max(eyeL[2], eyeR[2]) + 0.017;
+  const y = (eyeL[1] + eyeR[1]) / 2 - 0.001;
+  const half = (eyeL[0] - eyeR[0]) / 2, mid = (eyeL[0] + eyeR[0]) / 2;
+  const wires = useMemo(() => {
+    const wire = (points: V3[]) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 32, 0.0016, 8, false);
+    return [
+      wire([[mid - half + 0.027, y + 0.006, z], [mid, y + 0.011, z + 0.004], [mid + half - 0.027, y + 0.006, z]]),
+      ...[-1, 1].map((side) => wire([[mid + side * (half + 0.0275), y + 0.005, z - 0.002], [mid + side * (half + 0.041), y + 0.006, z - 0.035], [mid + side * (half + 0.046), y - 0.001, z - 0.1]])),
+    ];
+  }, [half, mid, y, z]);
+  useEffect(() => () => wires.forEach((g) => g.dispose()), [wires]);
+  const frame = <meshPhysicalMaterial color="#1c1417" roughness={0.3} clearcoat={0.8} />;
+  return (
+    <group>
+      {[eyeR, eyeL].map((eye, i) => (
+        <group key={i} position={[eye[0], y, z]} scale={[1, 0.82, 1]} rotation={[0, (i ? 1 : -1) * 0.1, 0]}>
+          <mesh><torusGeometry args={[0.0275, 0.0019, 12, 64]} />{frame}</mesh>
+          <mesh><circleGeometry args={[0.0275, 48]} /><meshPhysicalMaterial color="#dfeaff" transparent opacity={0.06} roughness={0.02} metalness={0.3} depthWrite={false} /></mesh>
+        </group>
+      ))}
+      {wires.map((geometry, i) => <mesh key={i} geometry={geometry}>{frame}</mesh>)}
+    </group>
+  );
+}
+
+/* A soft, slightly curly fringe: locks fall from the hairline across the forehead and curl in at their ends. */
+function Fringe({ anchors }: { anchors: Anchors }) {
+  const eye = (anchors.eyeL[1] + anchors.eyeR[1]) / 2;
+  const geometry = useMemo(() => {
+    const rnd = random(5);
+    const locks: THREE.BufferGeometry[] = [];
+    const count = 17;
+    for (let i = 0; i < count; i++) {
+      const u = i / (count - 1);
+      const x = -0.05 + u * 0.1 + (rnd() - 0.5) * 0.003;
+      const side = (u - 0.35) * 0.03;               // swept a little to one side
+      const length = 0.024 + 0.009 * Math.sin(u * Math.PI) + (rnd() - 0.5) * 0.008;
+      const top = 0.054;                              // the hairline, above the eyes
+      const curl = (rnd() > 0.5 ? 1 : -1) * 0.0045;
+      const reach = length * 1.25;                    // how far down this lock falls
+      // The forehead's surface depth at each height, so the lock rests just in front of the skin.
+      const skinZ = (dy: number) => (dy > 0.06 ? 0.114 + (0.082 - dy) * 0.8 : dy > 0.04 ? 0.132 + (0.06 - dy) * 0.3 : 0.138 + (0.04 - dy) * 0.15) - (Math.abs(x) / 0.05) ** 2 * 0.012;
+      const wave = (rnd() - 0.5) * 2; // each lock bends its own way
+      const at = (t: number, bend = 0): V3 => { const dy = top - reach * t; return [x + side * t + bend + Math.sin(t * 5 + wave * 3) * 0.0028, eye + dy, skinZ(dy) + 0.006 + t * 0.003]; };
+      const points = [at(0), at(0.2), at(0.45), at(0.7, curl * 0.3), at(0.9, curl * 0.9), at(1, curl * 1.6)]
+        .map((q, k) => new THREE.Vector3(q[0], q[1], q[2] + (k > 3 ? 0.007 : 0)));
+      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, 0.0036, 7, false);
+      locks.push(tube);
+    }
+    return locks;
+  }, [eye]);
+  useEffect(() => () => geometry.forEach((g) => g.dispose()), [geometry]);
+  return (
+    <group>
+      {geometry.map((g, i) => (
+        <mesh key={i} geometry={g} castShadow>
+          <meshPhysicalMaterial color="#2b170d" roughness={0.38} sheen={0.7} sheenColor={new THREE.Color('#9a6a44')} clearcoat={0.25} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 /* The college crest embroidered on the left chest of her white coat. If /tutor/cit-logo.png exists it is drawn; otherwise a lettered crest is shown. */
 function Crest({ at }: { at: V3 }) {
   const texture = useMemo(() => paint(256, 256, (ctx, w, h) => {
@@ -168,6 +234,7 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
 
   // The meshes are reached through this group, as three.js objects are updated in place.
   const model = useRef<THREE.Group>(null);
+  const specs = useRef<THREE.Group>(null);
 
   useEffect(() => {
     model.current?.traverse((o) => {
@@ -211,6 +278,7 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
     toward('gazeY', still ? 0 : -w.headPitch * 0.48 - pointer.y * 0.25 + m.glanceY, 14);
     toward('breath', still ? 0.5 : 0.5 + 0.5 * Math.sin(t * (speaking ? 1.7 : 1.35)), 6);
 
+    specs.current?.rotation.set(w.headPitch * anchors.pitch, w.headYaw * anchors.yaw, 0);
     model.current?.traverse((o) => {
       const { morphTargetDictionary: names, morphTargetInfluences: values } = o as THREE.Mesh;
       if (!names || !values) return;
@@ -221,6 +289,12 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
   return (
     <group>
       <group ref={model}><primitive object={scene} /></group>
+      {/* glasses and fringe turn with her head, about the same point as her neck */}
+      <group position={anchors.neck}>
+        <group ref={specs}>
+          <group position={[-anchors.neck[0], -anchors.neck[1], -anchors.neck[2]]}><Glasses anchors={anchors} /><Fringe anchors={anchors} /></group>
+        </group>
+      </group>
       {anchors.badge && <Crest at={anchors.badge} />}
     </group>
   );
