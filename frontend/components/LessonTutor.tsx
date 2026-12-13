@@ -3,6 +3,7 @@
 /* The tutor's study, shown at the top of every module: she explains each section while the panel follows. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { LiveTutor } from '@/components/LiveTutor';
 import { TutorStage } from '@/components/TutorStage';
 import { lecture } from '@/lib/lecture';
 import { createSpeaker } from '@/lib/speech';
@@ -43,6 +44,7 @@ export function LessonTutor({ name, description, notes }: { name: string; descri
   const bubble = teaching ? `Let’s look at: ${segment.title}` : index === 0 ? 'Hello! I’m your AI Tutor. Let’s learn, practice and grow together!' : `Ready when you are. Next: ${segment.title}`;
 
   return (
+    <>
     <section className="suite mb-6" aria-label={`Lesson on ${name} with your tutor`}>
       <div className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
         <TutorStage speaking={teaching} bubble={bubble} className="h-[24rem] sm:h-[29rem] lg:h-auto lg:min-h-[29rem]" label={`Your AI tutor, ${teaching ? 'explaining the lesson' : 'ready to teach'}`} />
@@ -66,5 +68,7 @@ export function LessonTutor({ name, description, notes }: { name: string; descri
         </div>
       </div>
     </section>
+    <LiveTutor name={name} description={description} notes={notes} />
+    </>
   );
 }

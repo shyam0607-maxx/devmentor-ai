@@ -12,5 +12,9 @@ services:
         scope: build
       - key: CLAUDE_API_KEY
         scope: build
+      - key: LIVEAVATAR_API_KEY
+        scope: build
+      - key: LIVEAVATAR_SANDBOX
+        value: 'true'
       - key: NODE_ENV
         value: production
