@@ -318,6 +318,8 @@ morphs = {name: frame(delta=d) for name, d in EXPRESSIONS.items()}
 morphs['headYaw'] = frame(extra={'neck_01': axis_angle((0, 1, 0), YAW)})
 morphs['headPitch'] = frame(extra={'neck_01': axis_angle((1, 0, 0), PITCH)})
 morphs['gesture'] = frame(extra={'lowerarm_r': axis_angle((1, 0, 0), -LIFT)})
+morphs['gestureL'] = frame(extra={'lowerarm_l': axis_angle((1, 0, 0), -LIFT * 4.5), 'upperarm_l': axis_angle((1, 0, 0), -LIFT * 0.8)})
+morphs['gestureR'] = frame(extra={'upperarm_r': axis_angle((1, 0, 0), -LIFT * 1.2), 'lowerarm_r': axis_angle((1, 0, 0), -LIFT * 2.5)})
 morphs['gazeX'] = frame(gaze=(0.3, 0))
 morphs['gazeY'] = frame(gaze=(0, 0.25))
 morphs['breath'] = frame(breath=True)

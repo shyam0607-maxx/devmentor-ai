@@ -4,7 +4,7 @@
   The AI tutor: a woman built by scripts/build_tutor.py from MakeHuman's CC0 human model, in a navy blazer with
   glowing seams, a tablet in her hand, standing in a study with a bookshelf, a book stack and a laptop.
 */
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { RefObject, Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, RoundedBox, useGLTF, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
@@ -226,11 +226,14 @@ function Crest({ at }: { at: V3 }) {
   );
 }
 
-function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boolean; still: boolean }) {
+/* Set by the lesson each time a word begins: how wide the mouth should open, and when. */
+export interface Mouth { level: number; at: number }
+
+function Woman({ anchors, speaking, still, mouth }: { anchors: Anchors; speaking: boolean; still: boolean; mouth?: RefObject<Mouth> }) {
   const { scene } = useGLTF(MODEL, false);
   const materials = useMaterials(anchors.open, anchors.head[1]);
-  const now = useRef({ mouthOpen: 0, blink: 0, smile: 0, headYaw: 0, headPitch: 0, gesture: 0, brows: 0, gazeX: 0, gazeY: 0, breath: 0 });
-  const mind = useRef({ nextBlink: 2, blinkAt: -1, nextGlance: 1, glanceX: 0, glanceY: 0 });
+  const now = useRef({ mouthOpen: 0, blink: 0, smile: 0, headYaw: 0, headPitch: 0, gesture: 0, gestureL: 0, gestureR: 0, brows: 0, gazeX: 0, gazeY: 0, breath: 0 });
+  const mind = useRef({ nextBlink: 2, blinkAt: -1, nextGlance: 1, glanceX: 0, glanceY: 0, nextGesture: 0, right: 0.3, left: 0, lift: 0 });
 
   // The meshes are reached through this group, as three.js objects are updated in place.
   const model = useRef<THREE.Group>(null);
@@ -255,7 +258,11 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
     SWAY.value = still ? 0 : t;
     const toward = (key: keyof typeof w, target: number, speed: number) => { w[key] += (target - w[key]) * (1 - Math.exp(-speed * delta)); };
     // A warm smile with the teeth just showing; uneven rhythms read as speech rather than a metronome.
-    toward('mouthOpen', speaking ? 0.12 + Math.max(0, Math.sin(t * 12.5) * 0.55 + Math.sin(t * 7.1) * 0.45) * (0.7 + 0.3 * Math.sin(t * 2.3)) : 0.14, 24);
+    // The mouth opens on each word the voice reports; where it reports none, a natural rhythm stands in.
+    const sinceWord = (performance.now() - (mouth?.current.at ?? 0)) / 1000;
+    const heard = speaking && mouth && sinceWord < 0.8;
+    const rhythm = 0.12 + Math.max(0, Math.sin(t * 12.5) * 0.55 + Math.sin(t * 7.1) * 0.45) * (0.7 + 0.3 * Math.sin(t * 2.3));
+    toward('mouthOpen', !speaking ? 0.14 : heard ? 0.1 + 0.85 * mouth.current.level * Math.exp(-sinceWord * 9) : rhythm, heard ? 40 : 24);
     // Blinks come at irregular intervals, now and then in pairs.
     if (!still && m.blinkAt < 0 && t >= m.nextBlink) { m.blinkAt = t; m.nextBlink = t + (Math.random() < 0.18 ? 0.3 : 1.8 + Math.random() * 4.4); }
     if (m.blinkAt >= 0) {
@@ -265,7 +272,17 @@ function Woman({ anchors, speaking, still }: { anchors: Anchors; speaking: boole
     toward('smile', speaking ? 0.45 + 0.1 * Math.sin(t * 0.8) : 0.62, 3);
     toward('headYaw', still ? 0 : Math.sin(t * 0.37) * 0.3 + (speaking ? Math.sin(t * 1.1) * 0.2 : 0) + pointer.x * 0.25, 3);
     toward('headPitch', still ? 0 : (speaking ? Math.sin(t * 2.1) * 0.2 : Math.sin(t * 0.6) * 0.1) - pointer.y * 0.2, 4);
-    toward('gesture', still ? 0.3 : speaking ? 0.4 + Math.sin(t * 1.6) * 0.6 : 0.3 + Math.sin(t * 0.9) * 0.2, 3);
+    // While she explains she gestures with one hand, the other or both, changing every few seconds; otherwise her hands rest.
+    if (!still && speaking && t >= m.nextGesture) {
+      m.nextGesture = t + 1.6 + Math.random() * 2.2;
+      const pick = Math.random();
+      m.right = pick < 0.45 || pick > 0.8 ? 0.5 + Math.random() * 0.5 : 0.2;
+      m.left = pick > 0.35 ? 0.5 + Math.random() * 0.5 : 0;
+    }
+    const talking = speaking && !still;
+    toward('gesture', still ? 0.3 : talking ? m.right * (0.8 + 0.2 * Math.sin(t * 2.4)) : 0.3 + Math.sin(t * 0.9) * 0.2, 4);
+    toward('gestureR', talking ? m.right * (0.75 + 0.25 * Math.sin(t * 2.4 + 1)) : 0, 3);
+    toward('gestureL', talking ? m.left * (0.75 + 0.25 * Math.sin(t * 2.1)) : 0, 3);
     // Eyebrows lift as she makes a point and settle between thoughts.
     toward('brows', still ? 0.1 : 0.1 + (speaking ? Math.max(0, Math.sin(t * 0.85) * Math.sin(t * 2.3 + 1)) * 0.7 : Math.max(0, Math.sin(t * 0.3)) * 0.15), 5);
     // Her eyes hold the viewer's gaze, drift in small glances, and follow the pointer a little.
@@ -410,26 +427,30 @@ function Desk() {
 }
 
 /* Frames her from the desk to just above her hair, with a slow drift for depth. */
-function Camera({ eye, still }: { eye: number; still: boolean }) {
+function Camera({ eye, still, wide }: { eye: number; still: boolean; wide: boolean }) {
   const { camera, size } = useThree();
-  const target = useMemo(() => new THREE.Vector3(-0.01, eye - 0.1, 0), [eye]);
-  useFrame(({ clock, pointer }) => {
+  const zoom = useRef(0); // 0 = close on her face, 1 = pulled back so her hands show while she explains
+  useFrame(({ clock, pointer }, delta) => {
+    zoom.current += ((wide && !still ? 1 : 0) - zoom.current) * (1 - Math.exp(-2.2 * delta));
+    const z = zoom.current;
     const tan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
     const aspect = size.width / Math.max(1, size.height);
-    const distance = Math.max(0.27 / tan, 0.27 / tan / aspect);
+    const half = 0.27 + 0.2 * z;
+    const distance = Math.max(half / tan, half / tan / aspect);
     const drift = still ? 0 : Math.sin(clock.elapsedTime * 0.23) * 0.04 + pointer.x * 0.06;
-    camera.position.set(target.x + Math.sin(drift) * distance, eye - 0.07, Math.cos(drift) * distance);
-    camera.lookAt(target);
+    const aimX = -0.01, aimY = eye - 0.1 - 0.14 * z;
+    camera.position.set(aimX + Math.sin(drift) * distance, eye - 0.07 - 0.14 * z, Math.cos(drift) * distance);
+    camera.lookAt(aimX, aimY, 0);
   });
   return null;
 }
 
-function Scene({ speaking, still }: { speaking: boolean; still: boolean }) {
+function Scene({ speaking, still, mouth }: { speaking: boolean; still: boolean; mouth?: RefObject<Mouth> }) {
   const anchors = JSON.parse(useLoader(THREE.FileLoader, '/tutor/anchors.json') as string) as Anchors;
   const eye = anchors.eyeL[1];
   return (
     <>
-      <Camera eye={eye} still={still} />
+      <Camera eye={eye} still={still} wide={speaking} />
       {/* a large soft key from the upper left, a gentle fill, and a cool rim to separate her from the wall */}
       <directionalLight position={[-0.9, eye + 0.6, 1.5]} intensity={1.9} color="#fff0e2" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.006} shadow-radius={9}>
         <orthographicCamera attach="shadow-camera" args={[-0.6, 0.6, 0.5, -0.7, 0.1, 5]} />
@@ -437,7 +458,7 @@ function Scene({ speaking, still }: { speaking: boolean; still: boolean }) {
       <directionalLight position={[1.6, eye, -0.6]} intensity={0.55} color="#a9d8ff" />
       <directionalLight position={[1.4, eye - 0.1, 1.3]} intensity={0.55} color="#ffe9d6" />
       <pointLight position={[-0.45, eye - 0.1, -0.2]} intensity={0.9} color="#ffc98a" />
-      <Woman anchors={anchors} speaking={speaking} still={still} />
+      <Woman anchors={anchors} speaking={speaking} still={still} mouth={mouth} />
       <Backdrop />
       <Shelves />
       <Desk />
@@ -446,7 +467,7 @@ function Scene({ speaking, still }: { speaking: boolean; still: boolean }) {
   );
 }
 
-export default function Professor3D({ speaking, active, still }: { speaking: boolean; active: boolean; still: boolean }) {
+export default function Professor3D({ speaking, active, still, mouth }: { speaking: boolean; active: boolean; still: boolean; mouth?: RefObject<Mouth> }) {
   return (
     <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 24, position: [0, 1.5, 2], near: 0.05, far: 20 }} frameloop={active ? 'always' : 'never'} gl={{ alpha: true, antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.05 }}>
       <ambientLight intensity={0.28} color="#cfd8ff" />
@@ -456,7 +477,7 @@ export default function Professor3D({ speaking, active, still }: { speaking: boo
         <Lightformer form="rect" intensity={0.7} position={[-4, 1, 1]} rotation={[0, Math.PI / 2, 0]} scale={[3, 3, 1]} color="#ffd9a0" />
       </Environment>
       <Suspense fallback={null}>
-        <Scene speaking={speaking} still={still} />
+        <Scene speaking={speaking} still={still} mouth={mouth} />
       </Suspense>
     </Canvas>
   );

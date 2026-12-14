@@ -41,34 +41,6 @@ Context: ${context || 'General tutoring'}`,
   }
 });
 
-// Live video tutor: mints a short-lived LiveAvatar session token. The API key never leaves the server.
-// Sandbox mode (free, ~1 minute sessions, one stock avatar) is used unless LIVEAVATAR_SANDBOX=false.
-const SANDBOX_AVATAR = 'dd73ea75-1218-4ef3-92ce-606d5f7fbc0a';
-router.post('/live/token', authMiddleware, async (req, res) => {
-  if (!process.env.LIVEAVATAR_API_KEY) {
-    return res.status(503).json({ error: 'Live tutor is not configured' });
-  }
-  const sandbox = process.env.LIVEAVATAR_SANDBOX !== 'false';
-  try {
-    const response = await axios.post(
-      'https://api.liveavatar.com/v1/sessions/token',
-      {
-        mode: 'FULL',
-        is_sandbox: sandbox,
-        avatar_id: sandbox ? SANDBOX_AVATAR : process.env.LIVEAVATAR_AVATAR_ID,
-        avatar_persona: { language: 'en', ...(process.env.LIVEAVATAR_VOICE_ID && !sandbox ? { voice_id: process.env.LIVEAVATAR_VOICE_ID } : {}) },
-      },
-      { headers: { 'X-API-KEY': process.env.LIVEAVATAR_API_KEY, 'content-type': 'application/json' }, timeout: 15000 }
-    );
-    const { session_id: sessionId, session_token: sessionToken } = response.data.data || {};
-    if (!sessionToken) return res.status(502).json({ error: 'Live tutor did not return a session' });
-    res.json({ sessionId, sessionToken, sandbox });
-  } catch (err) {
-    console.error('LiveAvatar error:', err.response?.status, err.response?.data?.message || err.message);
-    res.status(502).json({ error: 'Could not start the live tutor' });
-  }
-});
-
 // Mock interview endpoint
 router.post('/interview', authMiddleware, async (req, res) => {
   try {

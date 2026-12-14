@@ -42,7 +42,8 @@ export function chunks(text: string, max = 160): string[] {
   return out;
 }
 
-export interface VoiceSettings { voice?: string; rate: number }
+/* `rate` may be a function so a speed change takes effect from the next sentence; `onWord` fires as each word begins (where the voice reports it). */
+export interface VoiceSettings { voice?: string; rate: number | (() => number); onWord?: (length: number) => void }
 
 export function createSpeaker() {
   let turn = 0;
@@ -55,8 +56,9 @@ export function createSpeaker() {
     if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
   };
 
-  const one = (text: string, { voice, rate }: VoiceSettings) =>
+  const one = (text: string, { voice, rate: wanted, onWord }: VoiceSettings) =>
     new Promise<void>((resolve) => {
+      const rate = typeof wanted === 'function' ? wanted() : wanted;
       const u = new SpeechSynthesisUtterance(text);
       const voices = englishVoices();
       u.voice = voices.find((v) => v.name === voice) ?? bestVoice(voices) ?? null;
@@ -67,6 +69,10 @@ export function createSpeaker() {
       // Safety net in case the browser never reports the end.
       const timer = setTimeout(() => finish(), 5000 + (text.length * 130) / rate);
       const finish = () => { clearTimeout(timer); held.delete(u); release = null; resolve(); };
+      u.onboundary = (e) => {
+        if (e.name && e.name !== 'word') return;
+        onWord?.(/^\S+/.exec(text.slice(e.charIndex))?.[0].length ?? 4);
+      };
       u.onend = finish;
       u.onerror = finish;
       release = finish;
